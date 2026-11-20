@@ -1,1 +1,22 @@
-Welcome to the K7sfunc wiki!
+# K7sfunc（fork）
+
+本 wiki 记录 **o5-null/K7sfunc**（mpv_PlayKit 的 K7sfunc 分支版）相对上游的增量。
+模块的原理、参数与依赖，以上游 [hooke007/mpv_PlayKit wiki › 3_K7sfunc](https://github.com/hooke007/mpv_PlayKit/wiki/3_K7sfunc) 为准，本 fork 不改上游已发布模块的行为。
+
+| 页面 | 内容 |
+| --- | --- |
+| [[3_K7sfunc]] | 本 fork 的改动清单与新增模块（运动补偿 · 帧生成四引擎） |
+| [[4_FrameGen]] | 四引擎的插件、引擎包、部署布局与 mpv 用法 |
+| [[4_FrameGen_基准与FAQ]] | 引擎取舍、八引擎基准、报错对照 |
+| [[5_许可与第三方]] | 哪些能发、哪些只能本机自用 |
+
+## 这个 fork 是什么
+
+- 包名相同（`k7sfunc`），版本号带 `+pre.N` 后缀，比上游多一点东西；
+- 多出来的部分都写在 `FORK.md`，且**只做追加**：`mod_memc.py` 的上游函数一行未改；
+- 预设层 `mod_playkit`（`PLAYKIT_RUN` / `PLAYKIT_PRESETS`）提供 `auto,upscale,memc,denoise,deband,clean,anime,live` 八套组合；
+- 帧生成四引擎（DLSS-G / XeSS-FG / NVIDIA VFG / AMD FSR 4）走 [vs-framegen](https://github.com/o5-null/vs-framegen)，插件与引擎包由拓展包提供，不进 PyPI 包。
+
+## 当前版本
+
+`1.9.0+pre.4` —— 上游 `1.9.0` + 预设层 + 帧生成四引擎。

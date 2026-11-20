@@ -1,0 +1,103 @@
+# 4_FrameGen · 插件与部署
+
+`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` 的底层是 [vs-framegen](https://github.com/o5-null/vs-framegen)：
+一份源码编出四个 VS 插件 DLL，一个引擎一个插件；引擎包（第三方运行时）单独放置。
+
+| DLL | 引擎 | 后端 | 引擎包 | 倍率 |
+| --- | --- | --- | --- | --- |
+| `vdlssg.dll` | NVIDIA DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6× |
+| `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×–4× |
+| `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–6× |
+| `vfsr4.dll` | AMD FSR 4 | Vulkan 导入桥 | `fsr4` | 固定 2× |
+
+## 1. 装到 mpv 包里
+
+| 位置 | 内容 |
+| --- | --- |
+| `<包根>\vs-plugins\` | 四个 DLL |
+| `<包根>\vs-plugins\bin\<引擎>\` | 引擎包（`dlss45` / `xessfg` / `vfg` / `fsr4`） |
+| `<包根>\portable_config\vs\` | `MEMC_DLSSG_NV.vpy` 等四个脚本 |
+
+引擎包也可以与 DLL 同级平铺（`vs-plugins\dlss45\`），插件两种都会找；脚本按
+「`vs-plugins\bin\<引擎>` → `vs-plugins\<引擎>`」逐个探测，找到就作为 `proxy_dir` 传给插件。
+
+`dlss45` / `xessfg` 随发行 zip 提供；`vfg` / `fsr4` 因许可限制不在公开包里，需自备，见 [[5_许可与第三方]]。
+
+## 2. 环境要求
+
+| 项目 | 要求 |
+| --- | --- |
+| VapourSynth | R74+ |
+| 显卡驱动 | 真实 `_nvngx.dll` 在 DriverStore，NGX loader 自己会找，**不要拷进项目** |
+| 日志目录 | `dlss45\dlssg_sm86\logs\` 必须预先存在，否则零日志静默失败 |
+| 代理 | 跑 DLSS-G / XeSS-FG 时进程要能从引擎包目录拉起 `version.dll`；VFG 不需要额外代理 |
+| 显存 | 1080p 2× 约 1–2 GB 富余；4K 6× 在 10 GB 卡上不可行 |
+
+## 3. 用脚本（开箱方式）
+
+脚本头部的用户选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
+
+| 脚本 | 引擎 | 倍率 |
+| --- | --- | --- |
+| `MEMC_DLSSG_NV.vpy` | DLSS-G | 2–6 |
+| `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2–4 |
+| `MEMC_VFG_NV.vpy` | VFG | 2–6 |
+| `MEMC_FSR4.vpy` | FSR4 | 2 |
+
+```text
+vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
+```
+
+调试时可临时用环境变量覆盖，不必改文件：`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
+（其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`）。
+
+## 4. 用模块（写进自己的 vpy）
+
+```python
+import vapoursynth as vs
+from vapoursynth import core
+import k7sfunc as k7f
+
+clip = video_in
+clip = k7f.DLSSG_NV(clip, multi=2, scene_threshold=0.25, fps_in=float(container_fps))
+clip.set_output()
+```
+
+模块内部做的事（省掉样板）：
+
+1. 校验 `input` / `multi` / `scene_threshold` / `log`，缺插件直接报 `缺失插件`；
+2. 转 `RGBS`（`matrix_in_s="709"`），调用 `core.<引擎>.FrameGen(...)`；
+3. 回到源像素格式（按源 `_ColorRange` 选 limited/full）；
+4. `core.std.AssumeFPS(fpsnum=fps_in*multi, fpsden=1e6)` —— 不这么做会播成慢动作。
+
+## 5. 插件参数（模块已透传）
+
+| 参数 | 缺省 | 说明 |
+| --- | --- | --- |
+| `multi` | 2 | 每对相邻帧插 `multi-1` 张 |
+| `scene_threshold` | 0.15（插件）/ 0.25（模块与脚本） | 三平面 8 采样平均绝对差超阈值判切镜、整对 hold；`0` 关闭 |
+| `proxy_dir` | `<DLL 目录>\<引擎>` | 引擎包目录 |
+| `gpu` | 自动 | DXGI 适配器序号；不填跟随代理 install 记录里的 `selected_luid` |
+| `camera` | 0 | 仅 DLSS-G 有意义（0/1/2/3）；FSR4 是「像素/帧 的相机速度」；XeSS / VFG 忽略 |
+| `log` | 0 | 每帧向 stderr 打一行毫秒数 |
+| `mv` | 无 | 可选光流剪辑；实测运行库基本不用，可以不给 |
+
+输出帧属性（四个插件同名）：`_DLSSGGenerated`、`_DLSSGFallback`、`_DLSSGSceneCut`、`_DLSSGMultiFrameIndex`。
+
+## 6. 硬约束
+
+1. 只接受 `RGBS`。
+2. **单进程只一种帧尺寸**，换分辨率要重启进程。
+3. 插件不改 fps 只改帧数，必须 `AssumeFPS`（模块已做）。
+4. NGX 每进程只初始化一次：`vdlssg` 与 `vxessfg` 不能同进程。
+5. 不做 HDR 色调映射：输出按 8/10 bit SDR 观感处理。
+
+## 7. 怎么验证装好了
+
+```bat
+python vs-dlssg\test\smoke.py 640 360 5 6          :: 默认找 ..\bin\dlss45
+python vs-dlssg\test\all_engines.py                :: 四引擎各起一个子进程
+```
+
+`smoke.py` 绕过 VapourSynth 直接调插件，能区分「引擎包坏了」和「宿主接错了」。
+mpv 里挂上脚本后，滤镜链应显示 `vapoursynth [file=~~/vs/MEMC_DLSSG_NV.vpy]`，帧率如实翻倍。
