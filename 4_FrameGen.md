@@ -21,6 +21,11 @@
 引擎包也可以与 DLL 同级平铺（`vs-plugins\dlss45\`），插件两种都会找；脚本按
 「`vs-plugins\bin\<引擎>` → `vs-plugins\<引擎>`」逐个探测，找到就作为 `proxy_dir` 传给插件。
 
+> [!IMPORTANT]
+> `vs-plugins\` **不是** VapourSynth 的自动加载路径（只有 `Lib\site-packages\vapoursynth\plugins\**` 里的才会被自动加载）。
+> 这四个脚本在 `if not hasattr(core, "<ns>")` 里用 `core.std.LoadPlugin` 显式加载，所以放在 `vs-plugins\` 有效；
+> 自己拼 vpy 时也要显式加载，或者干脆把 DLL 放进自动加载目录。四个插件在 VS R82（API 4）上实测均可加载。
+
 `dlss45` / `xessfg` 随发行 zip 提供；`vfg` / `fsr4` 因许可限制不在公开包里，需自备，见 [[5_许可与第三方]]。
 
 ## 2. 环境要求

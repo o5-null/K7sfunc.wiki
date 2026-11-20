@@ -55,7 +55,7 @@ RTX 3080 10GB (sm_86)，1080p 动漫素材 40 帧，2026-11-19。
 
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
-| `模块 DLSSG_NV 依赖错误：缺失插件，检查项目 vdlssg` | 插件 DLL 没在 VS 插件路径 | 放 `vs-plugins\` 或 `vapoursynth64\plugins\` |
+| `模块 DLSSG_NV 依赖错误：缺失插件，检查项目 vdlssg` | 插件 DLL 没在 VS 插件路径 | 放 `vs-plugins\` 或 `Lib\site-packages\vapoursynth\plugins\`；自己拼 vpy 时要 `core.std.LoadPlugin` —— `vs-plugins\` 不会自动加载 |
 | `vdlssg: only one frame size per process is supported` | 同进程里先播了别的分辨率 | 重启进程；一进程一种帧尺寸 |
 | `another NGX engine plugin (vdlssg) already initialized NGX ...` / `0xbad00004` / `0xbad00001` | `vdlssg` 与 `vxessfg` 同进程 | 一次只挂一个 |
 | `0xbad00002` | `gpu` 指到了代理没覆写的那张卡 | 去掉 `gpu`，跟随代理的 `selected_luid` |
