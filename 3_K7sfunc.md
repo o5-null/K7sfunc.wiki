@@ -1,4 +1,4 @@
-**当前文档对应的版本 1.9.0+pre.8（fork: [o5-null/K7sfunc](https://github.com/o5-null/K7sfunc)）**
+**当前文档对应的版本 1.9.0+pre.10（fork: [o5-null/K7sfunc](https://github.com/o5-null/K7sfunc)）**
 
 # K7SFUNC（增量部分）
 
@@ -12,7 +12,7 @@
 | `src/k7sfunc/__init__.py` | 版本号 `1.9.0+pre.N`；导出 `mod_playkit`、`mod_memc`、`mod_vpy` 的新模块 |
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
 | `src/k7sfunc/mod_memc.py` | **纯追加** 四个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4`（内部共用 `FRAMEGEN_HUB`） |
-| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` |
+| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH`。`pre.10` 起 `vvfg` 多认一个 `mode`（模型档位） |
 | `mpv/portable_config/vs/` | 新增四个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy`（只留用户选项，约 40 行） |
 
 新增模块依赖外部 VS 插件（[vs-framegen](https://github.com/o5-null/vs-framegen)），**不在 pip 包里**：
@@ -79,13 +79,17 @@ XESSFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=N
 > plugins: [vs-framegen](https://github.com/o5-null/vs-framegen)（`vvfg.dll` + `vfg` 引擎包）
 
 ```python
-VFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
+VFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False, mode=1)
 ```
 
 用 NVIDIA Video Frame Generation 生成中间帧，补到固定整数倍。参数含义同 [DLSSG_NV](#dlssg_nv)，区别只有倍率上限与显存代价（<kbd>camera</kbd> 对本引擎无效）。
 
+||||
+|:---|:---|:---|
+| <kbd>mode</kbd> | `1` | 模型档位：`0` low / `1` medium / `2` high。medium 与 high 的 PSNR-Y 只差 0.4 dB，速度却快一倍多，显存也从每条 lane 1.4 GB 降到 0.7 GB；越界钳回 0–2 |
+
 > [!NOTE]
-> 每个中间帧要一条独立 CUDA context，1080p 约 1.4 GB 显存且首次建 lane 需 0.5~0.7 秒；6x 在 10 GB 卡上可行，4K 不可行。
+> 每个中间帧要一条独立 CUDA context，默认 medium 档 1080p 约 0.7 GB 显存、首次建 lane 需 1.5–2.5 秒（high 档 1.4 GB / 0.5–0.7 秒）；6x 在 10 GB 卡上可行，4K 不可行。
 > 引擎包（NVIDIA Video Effects SDK 运行时）不在公开包里，需自备。
 
 ***
@@ -118,7 +122,8 @@ FSR4(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, 
 
 ```python
 FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
-             multi=2, scene=0.25, camera=0, preset=None, pre_h=0, gpu=None, log=False)
+             multi=2, scene=0.25, camera=0, preset=None, pre_h=0, gpu=None, log=False,
+             mode=1)
 ```
 
 ||||
@@ -127,9 +132,10 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 | <kbd>script_file</kbd> | 字符串 | 传 `__file__`：用于找插件、决定 `<脚本>.k7f.json` 的位置 |
 | <kbd>user_data</kbd> | 字符串 | 传 `globals().get("user_data")`，即 mpv 的 `user-data` |
 
-其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `log`）就是脚本里的默认值，
+其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `log` / `mode`）就是脚本里的默认值，
 每个引擎只读自己支持的键：FSR4 固定 2×（没有 `multi` 通道）、XeSS-FG 与 VFG 没有 `preset`、
-只有 FSR4 的 `camera` 是「像素/帧」的相机速度。
+只有 FSR4 的 `camera` 是「像素/帧」的相机速度，只有 VFG 有 `mode`（`0` low / `1` medium / `2` high）。
+`mode=0` 是合法取值，`user-data="mode=0"` 与 `VVFG_MODE=0` 都能生效。
 
 取值优先级 **脚本字面量 < 环境变量 `<NS>_<KEY>`（如 `VDLSSG_MULTI=4`）< `user-data`**，
 之后按引擎允许表再钳一次（`multi` 见上表、`scene` 0–1、其余下限 0），非法值只提示一次。

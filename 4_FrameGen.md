@@ -38,7 +38,7 @@
 | 显卡驱动 | 真实 `_nvngx.dll` 在 DriverStore，NGX loader 自己会找，**不要拷进项目** |
 | 日志目录 | `dlss45\dlssg_sm86\logs\` 必须预先存在，否则零日志静默失败 |
 | 代理 | 跑 DLSS-G / XeSS-FG 时进程要能从引擎包目录拉起 `version.dll`；VFG 不需要额外代理 |
-| 显存 | 1080p 2× 约 1–2 GB 富余；4K 6× 在 10 GB 卡上不可行 |
+| 显存 | 1080p 2× 约 1–2 GB 富余（VFG 默认 medium 档每条 lane 约 0.7 GB，high 1.4 GB）；4K 6× 在 10 GB 卡上不可行 |
 
 ## 3. 用脚本（开箱方式）
 
@@ -48,11 +48,13 @@
 | --- | --- | --- | --- |
 | `MEMC_DLSSG_NV.vpy` | DLSS-G | 2–6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
-| `MEMC_VFG_NV.vpy` | VFG | 2–6 | — |
+| `MEMC_VFG_NV.vpy` | VFG | 2–6 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
 
 公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
+<kbd>Mode</kbd> 只有 VFG 有（`mode=0/1/2`，默认 `1` medium）：medium 与 high 的画质只差 0.4 dB PSNR-Y，
+速度却快一倍多（1080p 每张内插约 3 ms 对约 30 ms），显存也从 1.4 GB 降到 0.7 GB 一条 lane。
 
 ```text
 vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
@@ -60,7 +62,7 @@ vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
 
 调试时可临时用环境变量覆盖，不必改文件：
 `VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRESET` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
-（其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`）。
+（其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`；VFG 的档位就是 `VVFG_MODE=0|1|2`）。
 再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.35"`，
 优先级为 脚本字面量 < 环境变量 < `user-data`。
 
@@ -97,6 +99,7 @@ clip.set_output()
 | `proxy_dir` | `<DLL 目录>\<引擎>` | 引擎包目录 |
 | `gpu` | 自动 | DXGI 适配器序号；不填跟随代理 install 记录里的 `selected_luid` |
 | `camera` | 0 | 仅 DLSS-G 有意义（0/1/2/3）；FSR4 是「像素/帧 的相机速度」；XeSS / VFG 忽略 |
+| `mode` | 1 | 仅 VFG：`0` low / `1` medium / `2` high。medium 与 high 差 0.4 dB PSNR-Y，但快一倍多、显存减半；越界钳回 0–2。其它引擎给了会直接报错 |
 | `log` | 0 | 每帧向 stderr 打一行毫秒数 |
 | `mv` | 无 | 可选光流剪辑；实测运行库基本不用，可以不给 |
 
