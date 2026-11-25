@@ -6,7 +6,7 @@
 | DLL | 引擎 | 后端 | 引擎包 | 倍率 |
 | --- | --- | --- | --- | --- |
 | `vdlssg.dll` | NVIDIA DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6× |
-| `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×–4× |
+| `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
 | `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–6× |
 | `vfsr4.dll` | AMD FSR 4 | Vulkan 导入桥 | `fsr4` | 固定 2× |
 
@@ -23,8 +23,10 @@
 
 > [!IMPORTANT]
 > `vs-plugins\` **不是** VapourSynth 的自动加载路径（只有 `Lib\site-packages\vapoursynth\plugins\**` 里的才会被自动加载）。
-> 这四个脚本在 `if not hasattr(core, "<ns>")` 里用 `core.std.LoadPlugin` 显式加载，所以放在 `vs-plugins\` 有效；
-> 自己拼 vpy 时也要显式加载，或者干脆把 DLL 放进自动加载目录。四个插件在 VS R82（API 4）上实测均可加载。
+> 四个脚本走 `FRAMEGEN_VPY` → `VPY_LOAD_PLUGIN`：`core.<ns>` 不存在时按
+> 包根 `vs-plugins\` → 脚本旁 `..\..\vs-plugins\` → `..\vs-plugins\` → 脚本同目录 → 开发树 `vs-dlssg\bin\`
+> 依次 `core.std.LoadPlugin`，所以放在 `vs-plugins\` 有效；自己拼 vpy 时也要显式加载，
+> 或者干脆把 DLL 放进自动加载目录。四个插件在 VS R82（API 4）上实测均可加载。
 
 `dlss45` / `xessfg` 随发行 zip 提供；`vfg` / `fsr4` 因许可限制不在公开包里，需自备，见 [[5_许可与第三方]]。
 
@@ -40,21 +42,27 @@
 
 ## 3. 用脚本（开箱方式）
 
-脚本头部的用户选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
+四个脚本只写用户选项（约 40 行），主流程在 `k7sfunc.mod_vpy.FRAMEGEN_VPY` 里。
 
-| 脚本 | 引擎 | 倍率 |
-| --- | --- | --- |
-| `MEMC_DLSSG_NV.vpy` | DLSS-G | 2–6 |
-| `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2–4 |
-| `MEMC_VFG_NV.vpy` | VFG | 2–6 |
-| `MEMC_FSR4.vpy` | FSR4 | 2 |
+| 脚本 | 引擎 | 倍率 | 额外选项 |
+| --- | --- | --- | --- |
+| `MEMC_DLSSG_NV.vpy` | DLSS-G | 2–6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite） |
+| `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
+| `MEMC_VFG_NV.vpy` | VFG | 2–6 | — |
+| `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
+
+公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
+`Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
 
 ```text
 vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
 ```
 
-调试时可临时用环境变量覆盖，不必改文件：`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
+调试时可临时用环境变量覆盖，不必改文件：
+`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRESET` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
 （其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`）。
+再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.35"`，
+优先级为 脚本字面量 < 环境变量 < `user-data`。
 
 ## 4. 用模块（写进自己的 vpy）
 
@@ -75,12 +83,17 @@ clip.set_output()
 3. 回到源像素格式（按源 `_ColorRange` 选 limited/full）；
 4. `core.std.AssumeFPS(fpsnum=fps_in*multi, fpsden=1e6)` —— 不这么做会播成慢动作。
 
+> 第 2 步是算子层的做法（保证任何输入都能用）。mpv 脚本不走它，而是 `FRAMEGEN_VPY`：
+> YUV 帧直通进引擎，省掉两趟全分辨率转换；只有 RGB 源才转回 `YUV420P10`。自己写 vpy 处理
+> mpv 的 YUV 帧时，优先用 `FRAMEGEN_VPY`。
+
 ## 5. 插件参数（模块已透传）
 
 | 参数 | 缺省 | 说明 |
 | --- | --- | --- |
 | `multi` | 2 | 每对相邻帧插 `multi-1` 张 |
 | `scene_threshold` | 0.15（插件）/ 0.25（模块与脚本） | 三平面 8 采样平均绝对差超阈值判切镜、整对 hold；`0` 关闭 |
+| `preset` | 无 | 仅 DLSS-G：`a` 默认模型、`c` FG Lite（每帧 GPU 时间少约 13%，HUD 边缘略软）。插件进程内固定，换档要重建滤镜；跑过 `c` 后引擎包里的 `dlssg_sm86.ini` 会停在 C |
 | `proxy_dir` | `<DLL 目录>\<引擎>` | 引擎包目录 |
 | `gpu` | 自动 | DXGI 适配器序号；不填跟随代理 install 记录里的 `selected_luid` |
 | `camera` | 0 | 仅 DLSS-G 有意义（0/1/2/3）；FSR4 是「像素/帧 的相机速度」；XeSS / VFG 忽略 |
@@ -91,7 +104,7 @@ clip.set_output()
 
 ## 6. 硬约束
 
-1. 只接受 `RGBS`。
+1. 算子（`DLSSG_NV` 等）只接受 `RGBS`（内部会转）；`FRAMEGEN_VPY` 直接收 YUV，只有 RGB 源才转 `YUV420P10`。
 2. **单进程只一种帧尺寸**，换分辨率要重启进程。
 3. 插件不改 fps 只改帧数，必须 `AssumeFPS`（模块已做）。
 4. NGX 每进程只初始化一次：`vdlssg` 与 `vxessfg` 不能同进程。

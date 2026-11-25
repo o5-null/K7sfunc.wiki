@@ -14,6 +14,9 @@
 XeSS-FG 四倍速 6.00 ms（1.25 + 4.75）、VFG 四倍速 20.17 ms（引擎约 27 ms/tween）、FSR4 8.90 ms。
 DLSS / XeSS 那 5 ms 宿主时间基本是内存带宽地板（每输出帧 50 MB 搬运）。
 
+> XeSS-FG 的 4× 数据是限制之前测的：sm_86 上 3×/4× 会触发 `0xe0d55001` 引擎自杀，
+> 现在模块和脚本都只放行 2×。
+
 ## 2. 八引擎吞吐（ms/pair，2 倍速，越低越好；5 遍取最小）
 
 RTX 3080 10GB (sm_86)，1080p 动漫素材 40 帧，2026-11-19。
@@ -60,7 +63,8 @@ RTX 3080 10GB (sm_86)，1080p 动漫素材 40 帧，2026-11-19。
 | `another NGX engine plugin (vdlssg) already initialized NGX ...` / `0xbad00004` / `0xbad00001` | `vdlssg` 与 `vxessfg` 同进程 | 一次只挂一个 |
 | `0xbad00002` | `gpu` 指到了代理没覆写的那张卡 | 去掉 `gpu`，跟随代理的 `selected_luid` |
 | `the model's load failed: unknown error (status -1999)` | VFG 的 sm_89 cubin 在 sm_86 被拒（解锁没生效） | 用 vs-framegen 构建的 `vvfg.dll` |
-| `max_generated_frames_unsupported` | XeSS-FG `multi > 4` | 降到 2×–4× |
+| `max_generated_frames_unsupported` | XeSS-FG 倍率超限（现在只放行 2×） | 用 2×；3×/4× 在 sm_86 上还会 `0xe0d55001` 崩引擎 |
+| `0xe0d55001` | XeSS-FG 3×/4× 在 sm_86 上引擎自杀 | 降到 2×；模块与脚本都只放行 2 |
 | `backbuffer_format_<n>` + `xefg_feature_refused` | 给 XeSS 的纹理不是 `R10G10B10A2` | 用本模块，别自己喂 RGBA16F |
 | `bin\fsr4 not found` | 找不到 `smv_fsrfg_bridge.dll` | 摆好 `fsr4\` 或指定 `proxy_dir` |
 | 零日志、无报错 | `dlss45\dlssg_sm86\logs\` 不存在 | 手动建目录 |
@@ -72,3 +76,7 @@ RTX 3080 10GB (sm_86)，1080p 动漫素材 40 帧，2026-11-19。
 - **4K 跑不动**：DLSS-G 4K 6× 单次 22.62 ms 且第二次重复掉到 8.3 fps；XeSS / FSR4 4K 约 143 ms/pair。
 - **性能不如表里数字**：表是引擎本体；插件侧还要加宿主的打包与回读（1080p 约 5 ms）。`log=True` 可逐帧看耗时。
 - **HDR**：四个引擎都不做 HDR 色调映射，先 tonemap 再补帧。
+- **改了脚本选项没反应**：四个脚本走 `FRAMEGEN_VPY`，优先级是 脚本字面量 < 环境变量 < `user-data`，
+  后两级别会覆盖文件里的值；`script-message-to k7f_vpypar status` 看“设置/实际”两行。
+- **找不到 `k7f_bridge.py`**：`1.9.0+pre.8` 起已删除，逻辑在 `k7sfunc.mod_vpy`；
+  脚本只需 `import k7sfunc as k7f`。

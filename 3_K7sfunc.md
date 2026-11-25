@@ -1,4 +1,4 @@
-**当前文档对应的版本 1.9.0+pre.4（fork: [o5-null/K7sfunc](https://github.com/o5-null/K7sfunc)）**
+**当前文档对应的版本 1.9.0+pre.8（fork: [o5-null/K7sfunc](https://github.com/o5-null/K7sfunc)）**
 
 # K7SFUNC（增量部分）
 
@@ -9,10 +9,11 @@
 
 | 范围 | 改动 |
 | --- | --- |
-| `src/k7sfunc/__init__.py` | 版本号 `1.9.0+pre.N`；导出 `mod_playkit` 与 `mod_memc` 的新模块 |
+| `src/k7sfunc/__init__.py` | 版本号 `1.9.0+pre.N`；导出 `mod_playkit`、`mod_memc`、`mod_vpy` 的新模块 |
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
 | `src/k7sfunc/mod_memc.py` | **纯追加** 四个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4`（内部共用 `FRAMEGEN_HUB`） |
-| `mpv/portable_config/vs/` | 新增四个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` |
+| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` |
+| `mpv/portable_config/vs/` | 新增四个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy`（只留用户选项，约 40 行） |
 
 新增模块依赖外部 VS 插件（[vs-framegen](https://github.com/o5-null/vs-framegen)），**不在 pip 包里**：
 插件 DLL 与引擎包由 mpv 包（mpv-lazy / mpv-playkit）的拓展包提供，见 [[4_FrameGen]]。
@@ -61,11 +62,11 @@ DLSSG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=No
 XESSFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
 ```
 
-用 Intel XeSS-FG 生成中间帧，补到固定整数倍。参数含义同 [DLSSG_NV](#dlssg_nv)，区别只有倍率上限（<kbd>camera</kbd> 对本引擎无效）。
+用 Intel XeSS-FG 生成中间帧，补到固定整数倍。参数含义同 [DLSSG_NV](#dlssg_nv)，区别只有倍率被限制为 **2×**（<kbd>camera</kbd> 对本引擎无效）。
 
 ||||
 |:---|:---|:---|
-| <kbd>multi</kbd> | `2`\|`3`\|`4` | 帧率倍数（引擎 `MaxGeneratedFrames` 上限 3） |
+| <kbd>multi</kbd> | `2` | 帧率倍数（sm_86 上 3×/4× 会触发 `0xe0d55001` 引擎自杀，只放行 2×） |
 
 > [!NOTE]
 > `vdlssg` 与 `vxessfg` 不能在同一进程里同时用：NGX 每进程只能初始化一次，第二个必失败。
@@ -110,7 +111,41 @@ FSR4(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, 
 
 ***
 
+## 运动补偿 · 帧生成（mpv 脚本宿主）
+
+`FRAMEGEN_VPY` 是给 mpv 脚本用的宿主：四个 `MEMC_*.vpy` 只写用户选项，末尾一次调用，
+参数解析、插件定位、预缩、引擎调用、帧率兜底和 OSD 上报都在包里。
+
+```python
+FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
+             multi=2, scene=0.25, camera=0, preset=None, pre_h=0, gpu=None, log=False)
+```
+
+||||
+|:---|:---|:---|
+| <kbd>engine</kbd> | `vdlssg`\|`vxessfg`\|`vvfg`\|`vfsr4` | 用哪个引擎，同时决定读哪些键 |
+| <kbd>script_file</kbd> | 字符串 | 传 `__file__`：用于找插件、决定 `<脚本>.k7f.json` 的位置 |
+| <kbd>user_data</kbd> | 字符串 | 传 `globals().get("user_data")`，即 mpv 的 `user-data` |
+
+其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `log`）就是脚本里的默认值，
+每个引擎只读自己支持的键：FSR4 固定 2×（没有 `multi` 通道）、XeSS-FG 与 VFG 没有 `preset`、
+只有 FSR4 的 `camera` 是「像素/帧」的相机速度。
+
+取值优先级 **脚本字面量 < 环境变量 `<NS>_<KEY>`（如 `VDLSSG_MULTI=4`）< `user-data`**，
+之后按引擎允许表再钳一次（`multi` 见上表、`scene` 0–1、其余下限 0），非法值只提示一次。
+
+与 `DLSSG_NV` 这类算子的区别：
+
+- **YUV 直通**：mpv 给的 YUV 帧直接进引擎，不再两趟全分辨率 `RGBS` 往返；只有 RGB 源才转回 `YUV420P10`（709）。
+- **预缩**：`pre_h` 指定预缩后的高度（等比、宽取偶），先缩再补帧，省显存也更快。
+- **插件定位**：`VPY_LOAD_PLUGIN` 在 `core.<ns>` 缺失时依次找 包根 `vs-plugins/`、脚本旁 `../`、`../../`、同目录、开发树 `vs-dlssg/bin/`。
+- **上行报告**：把实际生效的参数写到 `<脚本>.k7f.json`，`k7f_vpypar.lua` 轮询显示在 OSD。
+
+***
+
 ## 示例
+
+写自己的 vpy 时用算子：
 
 ```python
 import k7sfunc as k7f
@@ -120,8 +155,25 @@ clip = k7f.DLSSG_NV(clip, multi=2, fps_in=container_fps)
 clip.set_output()
 ```
 
-或用现成脚本（用户选项写在文件头）：
+用现成脚本（用户选项写在文件头，逻辑走 `FRAMEGEN_VPY`）：
 
 ```text
 vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
+```
+
+也可以直接抄成自己的脚本，选项块照旧，只改一行调用：
+
+```python
+import k7sfunc as k7f
+
+Multi = 3
+Scene = 0.25
+Pre_H = 0
+
+out = k7f.FRAMEGEN_VPY(
+	video_in, __file__, engine="vdlssg", fps_in=container_fps,
+	user_data=globals().get("user_data"),
+	multi=Multi, scene=Scene, pre_h=Pre_H,
+)
+out.set_output()
 ```
