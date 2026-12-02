@@ -85,5 +85,9 @@ RTX 3080 10GB (sm_86)，1080p 动漫素材 40 帧，2026-11-19。
 - **HDR**：四个引擎都不做 HDR 色调映射，先 tonemap 再补帧。
 - **改了脚本选项没反应**：四个脚本走 `FRAMEGEN_VPY`，优先级是 脚本字面量 < 环境变量 < `user-data`，
   后两级别会覆盖文件里的值；`script-message-to k7f_vpypar status` 看“设置/实际”两行。
+- **想确认到底为什么没生效**：控制台（`mpv.com` 启动的终端，或日志里的 stderr 段）搜
+  `[k7sfunc] ✗` —— 会连续打出「阶段 / 参数 / 原因 / traceback 末几行」，同时写一份
+  `ok:false` 的 `<脚本>.k7f.json`，`k7f_vpypar.lua` 会据此弹一次 OSD；插件自己的失败行
+  是 `[vdlssg] error:` / `[vvfg] error:` / `[vsaji] error:` 这类前缀。
 - **找不到 `k7f_bridge.py`**：`1.9.0+pre.8` 起已删除，逻辑在 `k7sfunc.mod_vpy`；
   脚本只需 `import k7sfunc as k7f`。
