@@ -7,7 +7,7 @@
 | --- | --- | --- | --- | --- |
 | `vdlssg.dll` | NVIDIA DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6× |
 | `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
-| `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–6× |
+| `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–8× |
 | `vfsr4.dll` | AMD FSR 4 | Vulkan 导入桥 | `fsr4` | 固定 2× |
 
 ## 1. 装到 mpv 包里
@@ -38,7 +38,7 @@
 | 显卡驱动 | 真实 `_nvngx.dll` 在 DriverStore，NGX loader 自己会找，**不要拷进项目** |
 | 日志目录 | `dlss45\dlssg_sm86\logs\` 必须预先存在，否则零日志静默失败 |
 | 代理 | 跑 DLSS-G / XeSS-FG 时进程要能从引擎包目录拉起 `version.dll`；VFG 不需要额外代理 |
-| 显存 | 1080p 2× 约 1–2 GB 富余（VFG 默认 medium 档每条 lane 约 0.7 GB，high 1.4 GB）；4K 6× 在 10 GB 卡上不可行 |
+| 显存 | 1080p 2× 约 1–2 GB 富余（VFG 默认 medium 整套模型约 0.7 GB，high 1.4 GB）；4K high 8× 实占约 1.6 GB，10 GB 卡可行 |
 
 ## 3. 用脚本（开箱方式）
 
@@ -48,13 +48,13 @@
 | --- | --- | --- | --- |
 | `MEMC_DLSSG_NV.vpy` | DLSS-G | 2–6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
-| `MEMC_VFG_NV.vpy` | VFG | 2–6 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
+| `MEMC_VFG_NV.vpy` | VFG | 2–8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
 
 公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
 <kbd>Mode</kbd> 只有 VFG 有（`mode=0/1/2`，默认 `1` medium）：medium 与 high 的画质只差 0.4 dB PSNR-Y，
-速度却快一倍多（1080p 每张内插约 3 ms 对约 30 ms），显存也从 1.4 GB 降到 0.7 GB 一条 lane。
+速度却快一倍多（1080p 每张内插约 3 ms 对约 30 ms），显存也从整套 1.4 GB 降到 0.7 GB。
 
 ```text
 vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"

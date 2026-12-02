@@ -86,10 +86,11 @@ VFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None
 
 ||||
 |:---|:---|:---|
-| <kbd>mode</kbd> | `1` | 模型档位：`0` low / `1` medium / `2` high。medium 与 high 的 PSNR-Y 只差 0.4 dB，速度却快一倍多，显存也从每条 lane 1.4 GB 降到 0.7 GB；越界钳回 0–2 |
+| <kbd>multi</kbd> | `2`–`8` | 帧率倍数；8× 是单对帧的硬上限 |
+| <kbd>mode</kbd> | `1` | 模型档位：`0` low / `1` medium / `2` high。medium 与 high 的 PSNR-Y 只差 0.4 dB，速度却快一倍多，显存也从整套 1.4 GB 降到 0.7 GB；越界钳回 0–2 |
 
 > [!NOTE]
-> 每个中间帧要一条独立 CUDA context，默认 medium 档 1080p 约 0.7 GB 显存、首次建 lane 需 1.5–2.5 秒（high 档 1.4 GB / 0.5–0.7 秒）；6x 在 10 GB 卡上可行，4K 不可行。
+> 单个 CUDA context 连续出帧：medium 档 1080p 整套模型约 0.7 GB、首次加载 1.5–2.5 秒（high 档 1.4 GB / 0.5–0.7 秒）；2×–8× 在 10 GB 卡上均可行，4K 8× 显存约 1.6 GB 占用、但吞吐受 GPU 限制。
 > 引擎包（NVIDIA Video Effects SDK 运行时）不在公开包里，需自备。
 
 ***
