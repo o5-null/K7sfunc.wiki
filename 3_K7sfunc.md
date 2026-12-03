@@ -12,7 +12,7 @@
 | `src/k7sfunc/__init__.py` | 版本号 `1.9.0+pre.N`；导出 `mod_playkit`、`mod_memc`、`mod_vpy` 的新模块 |
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
 | `src/k7sfunc/mod_memc.py` | **纯追加** 五个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` / `ANR`（内部共用 `FRAMEGEN_HUB`） |
-| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH`。`pre.10` 起 `vvfg` 多认一个 `mode`（模型档位） |
+| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH`。`pre.10` 起 `vvfg` 多认一个 `mode`（模型档位）；`vdlssg` 增加 `sr` / `sr_order`（DLSS 超分，`multi=1` 为只超分） |
 | `mpv/portable_config/vs/` | 新增五个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` / `MEMC_ANR.vpy`（只留用户选项，约 40 行） |
 
 新增模块依赖外部 VS 插件（[vs-framegen](https://github.com/o5-null/vs-framegen)），**不在 pip 包里**：
@@ -32,16 +32,18 @@
 > plugins: [vs-framegen](https://github.com/o5-null/vs-framegen)（`vdlssg.dll` + `dlss45` 引擎包）
 
 ```python
-DLSSG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
+DLSSG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False, sr=None, sr_order=0)
 ```
 
-用 NVIDIA DLSS Frame Generation 生成中间帧，补到固定整数倍。
+用 NVIDIA DLSS Frame Generation 生成中间帧，补到固定整数倍；同一条链路也可只做超分（`multi=1` + `sr`）。
 
 ||||
 |:---|:---|:---|
-| <kbd>multi</kbd> | `2`\|`3`\|`4`\|`5`\|`6` | 帧率倍数，每对相邻帧插 `multi-1` 张 |
+| <kbd>multi</kbd> | `1`\|`2`\|`3`\|`4`\|`5`\|`6` | 帧率倍数，每对相邻帧插 `multi-1` 张；`1` = 只超分不插帧（必须同时给 `sr`） |
 | <kbd>scene_threshold</kbd> | 浮点 | 切镜阈值，`0` 关闭；快节奏素材 `0.25`–`0.35` |
 | <kbd>camera</kbd> | `0`\|`1`\|`2`\|`3` | 相机类型：默认 / 第一人称 / 第三人称 / 工具 |
+| <kbd>sr</kbd> | 字符串 | 超分目标：`2x` / `1.5x` / `1080p` / `4k` / `1920x1080`；`None` 不超分。只放大，目标必须大于源 |
+| <kbd>sr_order</kbd> | `0`\|`1` | `0` 先超分再插帧（零拷贝，默认）；`1` 先插帧再超分；`multi=1` 时不能给 |
 | <kbd>fps_in</kbd> | 浮点 | 源帧率，用于换算输出帧率 |
 | <kbd>gpu</kbd> | 整数 | 显卡序号（DXGI 适配器），不填跟随引擎包代理选中的卡 |
 | <kbd>proxy_dir</kbd> | 字符串 | 引擎包目录，不填按插件默认位置查找 |
@@ -50,6 +52,7 @@ DLSSG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=No
 > [!NOTE]
 > 1080p 用 `6`，1440p 用 `3`–`4`，4K 只用 `2`（4K 6× 单帧 22 ms 级且会爆显存）。
 > 引擎包（DLSS 4.5 / 310.9.16 + sm_86 解锁代理）缺了只有原版 4× 上限。
+> 超分只支持 `RGBS` 输入（模块自动转），输出尺寸为 `sr` 目标；超分目标是进程级固定的，换目标要重启进程。
 
 ***
 
@@ -143,8 +146,8 @@ ANR(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=None, p
 
 ```python
 FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
-             multi=2, scene=0.12, camera=0, preset=None, pre_h=0, gpu=None,
-             proxy_dir="", log=False, mode=1)
+             multi=2, scene=0.12, camera=0, preset=None, sr=None, sr_order=0,
+             pre_h=0, gpu=None, proxy_dir="", log=False, mode=1)
 ```
 
 ||||
@@ -153,9 +156,10 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 | <kbd>script_file</kbd> | 字符串 | 传 `__file__`：用于找插件、决定 `<脚本>.k7f.json` 的位置 |
 | <kbd>user_data</kbd> | 字符串 | 传 `globals().get("user_data")`，即 mpv 的 `user-data` |
 
-其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `proxy_dir` / `log` / `mode`）就是脚本里的默认值，
+其余关键字参数（`multi` / `scene` / `camera` / `preset` / `sr` / `sr_order` / `pre_h` / `gpu` / `proxy_dir` / `log` / `mode`）就是脚本里的默认值，
 每个引擎只读自己支持的键：FSR4 固定 2×（没有 `multi` 通道）、XeSS-FG 与 VFG 没有 `preset`、
 只有 FSR4 的 `camera` 是「像素/帧」的相机速度，只有 VFG 有 `mode`（`0` low / `1` medium / `2` high），
+只有 DLSS-G 有 `sr` / `sr_order`（超分；`multi=1` 表示只超分，此时必须给 `sr`，`sr_order` 不传），
 `proxy_dir` 目前只传给 ANR（普通引擎仍按约定目录自动探测）。
 `mode=0` 是合法取值，`user-data="mode=0"` 与 `VVFG_MODE=0` 都能生效。
 
@@ -164,7 +168,7 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 
 与 `DLSSG_NV` 这类算子的区别：
 
-- **YUV 直通**：mpv 给的 YUV 帧直接进引擎，不再两趟全分辨率 `RGBS` 往返；只有 RGB 源才转回 `YUV420P10`（709）。
+- **YUV 直通**：mpv 给的 YUV 帧直接进引擎，不再两趟全分辨率 `RGBS` 往返；只有 RGB 源才转回 `YUV420P10`（709）。打开 `sr` 时例外：SR 只收 `RGBS`，源会先转 `RGBS`，输出再回到目标尺寸的 `YUV420P10`。
 - **预缩**：`pre_h` 指定预缩后的高度（等比、宽取偶），先缩再补帧，省显存也更快。
 - **插件定位**：`VPY_LOAD_PLUGIN` 在 `core.<ns>` 缺失时依次找 包根 `vs-plugins/`、脚本旁 `../`、`../../`、同目录、开发树 `vs-dlssg/bin/`。
 - **上行报告**：把实际生效的参数写到 `<脚本>.k7f.json`，`k7f_vpypar.lua` 轮询显示在 OSD。
