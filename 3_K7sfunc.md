@@ -11,18 +11,18 @@
 | --- | --- |
 | `src/k7sfunc/__init__.py` | 版本号 `1.9.0+pre.N`；导出 `mod_playkit`、`mod_memc`、`mod_vpy` 的新模块 |
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
-| `src/k7sfunc/mod_memc.py` | **纯追加** 四个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4`（内部共用 `FRAMEGEN_HUB`） |
+| `src/k7sfunc/mod_memc.py` | **纯追加** 五个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` / `ANR`（内部共用 `FRAMEGEN_HUB`） |
 | `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH`。`pre.10` 起 `vvfg` 多认一个 `mode`（模型档位） |
-| `mpv/portable_config/vs/` | 新增四个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy`（只留用户选项，约 40 行） |
+| `mpv/portable_config/vs/` | 新增五个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` / `MEMC_ANR.vpy`（只留用户选项，约 40 行） |
 
 新增模块依赖外部 VS 插件（[vs-framegen](https://github.com/o5-null/vs-framegen)），**不在 pip 包里**：
 插件 DLL 与引擎包由 mpv 包（mpv-lazy / mpv-playkit）的拓展包提供，见 [[4_FrameGen]]。
 
 ## 运动补偿 · 帧生成
 
-> 这四个模块用的是「游戏帧生成」引擎，不是光流插值：它们读两帧、直接在中间生成帧，
+> 这五个模块用的是「游戏帧生成」引擎，不是光流插值：它们读两帧、直接在中间生成帧，
 > 优点是极快（DLSS-G 1080p 单帧约 1 ms），缺点是静态细节偏软、对字幕/UI 的处理取决于引擎。
-> 八个引擎的吞吐与质量对比见 [[4_FrameGen_基准与FAQ]]。
+> 各引擎的吞吐与质量对比见 [[4_FrameGen_基准与FAQ]]。
 
 ***
 
@@ -116,26 +116,47 @@ FSR4(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, 
 
 ***
 
+### ANR
+
+> 所需依赖：  
+> plugins: [vs-framegen](https://github.com/o5-null/vs-framegen)（`vanr.dll` + 自备 `anr` 引擎包）
+
+```python
+ANR(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
+```
+
+用 Apex Neural Rendering 的 OptiScaler 提供者补帧，**2–6 倍**（`nr_fg.ini` 的 `max_generated=5`）。
+
+||||
+|:---|:---|:---|
+| <kbd>proxy_dir</kbd> | 字符串 | ANR 引擎包目录，空则按 `vanr.dll` 同级的 `anr\` |
+
+> [!NOTE]
+> 引擎包没有再分发许可，发行包里不含：把 ANR 安装目录整份放进 `vs-plugins\anr\`，
+> `nr_fg.ini` 必须在这个目录里；缺件时报 `vanr: no Apex Neural Rendering provider under …`。
+> 最小分辨率 640×360；只有 VS 插件，**没有原生滤镜**（不参与 `k7f_multi` 的 playkit 链）。
+
 ## 运动补偿 · 帧生成（mpv 脚本宿主）
 
-`FRAMEGEN_VPY` 是给 mpv 脚本用的宿主：四个 `MEMC_*.vpy` 只写用户选项，末尾一次调用，
+`FRAMEGEN_VPY` 是给 mpv 脚本用的宿主：五个 `MEMC_*.vpy` 只写用户选项，末尾一次调用，
 参数解析、插件定位、预缩、引擎调用、帧率兜底和 OSD 上报都在包里。
 
 ```python
 FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
-             multi=2, scene=0.25, camera=0, preset=None, pre_h=0, gpu=None, log=False,
-             mode=1)
+             multi=2, scene=0.12, camera=0, preset=None, pre_h=0, gpu=None,
+             proxy_dir="", log=False, mode=1)
 ```
 
 ||||
 |:---|:---|:---|
-| <kbd>engine</kbd> | `vdlssg`\|`vxessfg`\|`vvfg`\|`vfsr4` | 用哪个引擎，同时决定读哪些键 |
+| <kbd>engine</kbd> | `vdlssg`\|`vxessfg`\|`vvfg`\|`vfsr4`\|`vanr` | 用哪个引擎，同时决定读哪些键 |
 | <kbd>script_file</kbd> | 字符串 | 传 `__file__`：用于找插件、决定 `<脚本>.k7f.json` 的位置 |
 | <kbd>user_data</kbd> | 字符串 | 传 `globals().get("user_data")`，即 mpv 的 `user-data` |
 
-其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `log` / `mode`）就是脚本里的默认值，
+其余关键字参数（`multi` / `scene` / `camera` / `preset` / `pre_h` / `gpu` / `proxy_dir` / `log` / `mode`）就是脚本里的默认值，
 每个引擎只读自己支持的键：FSR4 固定 2×（没有 `multi` 通道）、XeSS-FG 与 VFG 没有 `preset`、
-只有 FSR4 的 `camera` 是「像素/帧」的相机速度，只有 VFG 有 `mode`（`0` low / `1` medium / `2` high）。
+只有 FSR4 的 `camera` 是「像素/帧」的相机速度，只有 VFG 有 `mode`（`0` low / `1` medium / `2` high），
+`proxy_dir` 目前只传给 ANR（普通引擎仍按约定目录自动探测）。
 `mode=0` 是合法取值，`user-data="mode=0"` 与 `VVFG_MODE=0` 都能生效。
 
 取值优先级 **脚本字面量 < 环境变量 `<NS>_<KEY>`（如 `VDLSSG_MULTI=4`）< `user-data`**，

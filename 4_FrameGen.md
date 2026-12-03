@@ -1,7 +1,7 @@
 # 4_FrameGen · 插件与部署
 
-`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` 的底层是 [vs-framegen](https://github.com/o5-null/vs-framegen)：
-一份源码编出四个 VS 插件 DLL，一个引擎一个插件；引擎包（第三方运行时）单独放置。
+`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` / `ANR` 的底层是 [vs-framegen](https://github.com/o5-null/vs-framegen)：
+一份源码编出五个 VS 插件 DLL，一个引擎一个插件；引擎包（第三方运行时）单独放置。
 
 | DLL | 引擎 | 后端 | 引擎包 | 倍率 |
 | --- | --- | --- | --- | --- |
@@ -9,26 +9,29 @@
 | `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
 | `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–8× |
 | `vfsr4.dll` | AMD FSR 4 | Vulkan 导入桥 | `fsr4` | 固定 2× |
+| `vanr.dll` | Apex Neural Rendering | D3D12 | `anr`（用户自备） | 2×–6× |
 
 ## 1. 装到 mpv 包里
 
 | 位置 | 内容 |
 | --- | --- |
-| `<包根>\vs-plugins\` | 四个 DLL |
+| `<包根>\vs-plugins\` | 五个 DLL |
 | `<包根>\vs-plugins\bin\<引擎>\` | 引擎包（`dlss45` / `xessfg` / `vfg` / `fsr4`） |
-| `<包根>\portable_config\vs\` | `MEMC_DLSSG_NV.vpy` 等四个脚本 |
+| `<包根>\vs-plugins\anr\` | ANR 引擎包（用户自备，`nr_fg.ini` 必须在本目录） |
+| `<包根>\portable_config\vs\` | `MEMC_DLSSG_NV.vpy` 等五个脚本 |
 
 引擎包也可以与 DLL 同级平铺（`vs-plugins\dlss45\`），插件两种都会找；脚本按
 「`vs-plugins\bin\<引擎>` → `vs-plugins\<引擎>`」逐个探测，找到就作为 `proxy_dir` 传给插件。
 
 > [!IMPORTANT]
 > `vs-plugins\` **不是** VapourSynth 的自动加载路径（只有 `Lib\site-packages\vapoursynth\plugins\**` 里的才会被自动加载）。
-> 四个脚本走 `FRAMEGEN_VPY` → `VPY_LOAD_PLUGIN`：`core.<ns>` 不存在时按
+> 五个脚本走 `FRAMEGEN_VPY` → `VPY_LOAD_PLUGIN`：`core.<ns>` 不存在时按
 > 包根 `vs-plugins\` → 脚本旁 `..\..\vs-plugins\` → `..\vs-plugins\` → 脚本同目录 → 开发树 `vs-dlssg\bin\`
 > 依次 `core.std.LoadPlugin`，所以放在 `vs-plugins\` 有效；自己拼 vpy 时也要显式加载，
-> 或者干脆把 DLL 放进自动加载目录。四个插件在 VS R82（API 4）上实测均可加载。
+> 或者干脆把 DLL 放进自动加载目录。五个插件在 VS R82（API 4）上实测均可加载。
 
-`dlss45` / `xessfg` 随发行 zip 提供；`vfg` / `fsr4` 因许可限制不在公开包里，需自备，见 [[5_许可与第三方]]。
+`dlss45` / `xessfg` / `vfg` 随发行 zip 提供（`vfg` 需注意 SDK 条款）；`fsr4` 因许可限制不在公开包里，
+`anr` 则**从不随包**（无公开再分发许可），两者都需自备，见 [[5_许可与第三方]]。
 
 ## 2. 环境要求
 
@@ -42,7 +45,7 @@
 
 ## 3. 用脚本（开箱方式）
 
-四个脚本只写用户选项（约 40 行），主流程在 `k7sfunc.mod_vpy.FRAMEGEN_VPY` 里。
+五个脚本只写用户选项（约 40 行），主流程在 `k7sfunc.mod_vpy.FRAMEGEN_VPY` 里。
 
 | 脚本 | 引擎 | 倍率 | 额外选项 |
 | --- | --- | --- | --- |
@@ -50,6 +53,7 @@
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
 | `MEMC_VFG_NV.vpy` | VFG | 2–8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
+| `MEMC_ANR.vpy` | ANR | 2–6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
 
 公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
@@ -62,7 +66,8 @@ vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
 
 调试时可临时用环境变量覆盖，不必改文件：
 `VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRESET` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
-（其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`；VFG 的档位就是 `VVFG_MODE=0|1|2`）。
+（其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`、`VANR_*`；VFG 的档位就是 `VVFG_MODE=0|1|2`）。
+ANR 的引擎包路径可用 `VANR_PROXY_DIR` 或 `user-data="proxy_dir=…"` 指定，缺省是 DLL 同级的 `anr` 目录。
 再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.35"`，
 优先级为 脚本字面量 < 环境变量 < `user-data`。
 
