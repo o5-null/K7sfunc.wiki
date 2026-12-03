@@ -7,7 +7,7 @@
 | --- | --- | --- | --- | --- |
 | `vdlssg.dll` | DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6×（`multi=1` 为只超分） |
 | `vxessfg.dll` | XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
-| `vvfg.dll` | VFG（NVIDIA Video Frame Generation） | CUDA | `vfg` | 2×–8× |
+| `vvfg.dll` | VFG（NVIDIA Video Frame Generation） | CUDA | `vfg` | 2×–8×（单对上限 8×，≥9× 只能级联） |
 | `vfsr4.dll` | FSR4（AMD FidelityFX Frame Generation） | Vulkan 导入桥 | `fsr4` | 固定 2× |
 | `vanr.dll` | ANR（Apex Neural Rendering） | D3D12 | `anr` | 2×–6× |
 
@@ -52,14 +52,28 @@
 | --- | --- | --- | --- |
 | `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
-| `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
+| `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high）、<kbd>Dup</kbd>（重复帧阈值） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
 | `MEMC_ANR.vpy` | ANR | 2-6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
 
-公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
+公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Dup</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd> / <kbd>Stats</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
+`Scene` 是切镜阈值（默认 `0.12`），`Dup` 是重复帧阈值（默认 `0.005`），两者都是 0–1、`0` 关闭，判据见下节。
+`Log` 每帧往 stderr 打一行耗时；`Stats` 每 0.5 s 写 `<脚本>.k7f-stats.json`，参数面板的「耗时显示」把它画在 OSD 上方。
 <kbd>Mode</kbd> 只有 VFG 有（`mode=0/1/2`，默认 `1` medium）：medium 与 high 的画质只差 0.4 dB PSNR-Y，
-速度却快一倍多（1080p 每张内插约 3 ms 对约 30 ms），显存也从整套 1.4 GB 降到 0.7 GB。
+显存却从整套 1.4 GB 降到 0.7 GB；1080p 每输出帧实测 medium 约 3 ms、high 约 5–6 ms
+（单 context + batch；早期未批处理口径 high 会到 16 ms 级）。
+
+### 切镜 / 重复帧 / 耗时
+
+- **切镜（`scene`）**：两帧亮度的**梯度方向直方图**（HOG）距离，与亮度无关，所以闪光、曝光跳变不会误判；
+  默认 `0.12`，快节奏素材可调到 `0.15`–`0.2`，`0` 关闭。判到切镜时整对 hold、不生成中间帧。
+- **重复帧（`duplicate`）**：32px 块内亮度最大差低于阈值时，整组输出复制前一帧并跳过引擎；
+  默认 `0.005`，与离线 `DEDUP` 模块同口径。插件只复制、不删帧，所以能在 mpv 播放链里用。
+- **`force8bit`**：让 GPU 回读按 8bit 打包（省一半带宽、更快）；8bit 源无感，10bit 源会掉精度。
+  `MEMC_*.vpy` 没有这个选项，要用 `user-data="force8bit=1"` 或环境变量 `<NS>_FORCE8BIT=1`。
+- **`stats`**：构图各阶段耗时（一次性）与逐帧延迟（`avg`/`p50`/`p90`/`fps`/在飞帧数/切镜数）写到
+  `<脚本>.k7f-stats.json`；`k7f_vpypar.lua` 每秒读一次，画在 OSC 上方。关掉就不写。
 
 ### DLSS 超分（`Sr` / `Sr_Order`，仅 DLSS-G）
 
@@ -83,11 +97,18 @@ vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
 ```
 
 调试时可临时用环境变量覆盖，不必改文件：
-`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_PRESET` / `VDLSSG_SR` / `VDLSSG_SR_ORDER` / `VDLSSG_PRE_H` / `VDLSSG_LOG`
+`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_DUPLICATE` / `VDLSSG_PRESET` / `VDLSSG_SR` / `VDLSSG_SR_ORDER` / `VDLSSG_FORCE8BIT` / `VDLSSG_PRE_H` / `VDLSSG_LOG` / `VDLSSG_STATS`
 （其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`、`VANR_*`；VFG 的档位就是 `VVFG_MODE=0|1|2`）。
 ANR 的引擎包路径可用 `VANR_PROXY_DIR` 或 `user-data="proxy_dir=…"` 指定，缺省是 DLL 同级的 `anr` 目录。
-再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.35;sr=2x"`，
+再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.18;sr=2x"`，
 优先级为 脚本字面量 < 环境变量 < `user-data`。
+
+### 原生滤镜（playkit）
+
+除了 VS 插件链，还接了一条 mpv 原生 `playkit` 滤镜（D3D11 零拷贝），只有 DLSS-G（`multi` 上限 6）与
+VFG（上限 8）两个引擎。倍数与 `cut` / `dup` / `mode` / `log` 由 `k7f_multi.lua` 统一注入并落盘
+（`~~/_cache/k7f_multi.json`）；这些参数只在滤镜创建时读取，改动会重建一次滤镜。
+原生滤镜没有 DLSS 超分，也不写 `stats` 耗时文件——这两项只有 VS 插件链有。
 
 ## 4. 用模块（写进自己的 vpy）
 
@@ -97,7 +118,7 @@ from vapoursynth import core
 import k7sfunc as k7f
 
 clip = video_in
-clip = k7f.DLSSG_NV(clip, multi=2, scene_threshold=0.25, fps_in=float(container_fps))
+clip = k7f.DLSSG_NV(clip, multi=2, scene_threshold=0.12, fps_in=float(container_fps))
 clip.set_output()
 ```
 
@@ -119,23 +140,31 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 > YUV 帧直通进引擎，省掉两趟全分辨率转换；只有 RGB 源才转回 `YUV420P10`。自己写 vpy 处理
 > mpv 的 YUV 帧时，优先用 `FRAMEGEN_VPY`。
 
-## 5. 插件参数（模块已透传）
+## 5. 插件参数（宿主透传）
 
 | 参数 | 缺省 | 说明 |
 | --- | --- | --- |
-| `multi` | 2 | 每对相邻帧插 `multi-1` 张 |
-| `scene_threshold` | 0.15（插件）/ 0.25（模块与脚本） | 三平面 8 采样平均绝对差超阈值判切镜、整对 hold；`0` 关闭 |
-| `preset` | 无 | 仅 DLSS-G：`a` 默认模型、`c` FG Lite（每帧 GPU 时间少约 13%，HUD 边缘略软）。插件进程内固定，换档要重建滤镜；跑过 `c` 后引擎包里的 `dlssg_sm86.ini` 会停在 C |
+| `multi` | 2 | 每对相邻帧插 `multi-1` 张；VFG 单对上限 8 |
+| `scene_threshold` | 0.12 | 切镜阈值：两帧亮度梯度方向直方图（HOG）距离，与亮度无关；`0` 关闭。旧版是 8 采样平均绝对差，旧值 0.15/0.25 已不适用 |
+| `duplicate_threshold` | 0.005 | 重复帧阈值：32px 块内亮度最大差低于它就整组复制、跳过引擎；`0` 关闭。仅 `FRAMEGEN_VPY` 透传 |
+| `force8bit` | 0 | GPU 回读强制 8bit 打包（省带宽、更快）；10bit 源掉精度。仅 `FRAMEGEN_VPY` 透传 |
+| `preset` | 无 | 仅 DLSS-G：`a` 默认模型、`c` FG Lite（每生成帧 GPU 时间少约 13%，HUD/遮挡边缘略软）。插件进程内固定，换档要重建滤镜；跑过 `c` 后引擎包里的 `dlssg_sm86.ini` 会停在 C |
 | `sr` | 无 | 仅 DLSS-G：超分目标尺寸，插件只收绝对 `WxH`；`2x` / `1080p` 这类写法由模块/脚本折算 |
 | `sr_order` | 0 | 仅 DLSS-G：`0` 先超分再插帧、`1` 先插帧再超分；`multi=1`（只超分）时不能给 |
 | `proxy_dir` | `<DLL 目录>\<引擎>` | 引擎包目录 |
 | `gpu` | 自动 | DXGI 适配器序号；不填跟随代理 install 记录里的 `selected_luid` |
 | `camera` | 0 | 仅 DLSS-G 有意义（0/1/2/3）；FSR4 是「像素/帧 的相机速度」；XeSS / VFG 忽略 |
-| `mode` | 1 | 仅 VFG：`0` low / `1` medium / `2` high。medium 与 high 差 0.4 dB PSNR-Y，但快一倍多、显存减半；越界钳回 0–2。其它引擎给了会直接报错 |
+| `mode` | 1 | 仅 VFG：`0` low / `1` medium / `2` high。medium 与 high 差 0.4 dB PSNR-Y、显存减半（0.7 对 1.4 GB）；越界钳回 0–2。其它引擎给了会直接报错 |
+| `pre_h` | 0 | 预缩高度：补帧前先等比缩小到该高度（宽按比例取偶），`0` 不缩。省显存，代价是成片分辨率降低 |
+| `model` | 4.14 | 仅 RIFE（vaji）：模型名（`4.6` / `4.7` / `4.14` / `4.25lite` / `4.26` / `4.26heavy` 等，随 vsmlrt 版本） |
+| `ensemble` | 0 | 仅 RIFE：用双模型平均，运动更稳、耗时约翻倍 |
+| `backend` | auto | 仅 RIFE：`auto` / `trt` / `trt_rtx` / `vsmlrt`；`trt_rtx` 是 TensorRT-RTX 后端 |
 | `log` | 0 | 每帧向 stderr 打一行毫秒数 |
+| `stats` | 0 | 每 0.5 s 写 `<脚本>.k7f-stats.json`（阶段耗时 + 逐帧延迟），OSD 耗时行读它；仅 `FRAMEGEN_VPY` |
 | `mv` | 无 | 可选光流剪辑；实测运行库基本不用，可以不给 |
 
 输出帧属性（五个插件同名）：`_DLSSGGenerated`、`_DLSSGFallback`、`_DLSSGSceneCut`、`_DLSSGMultiFrameIndex`。
+`_DLSSGFallback` 取 `0` 正常 / `1` 切镜 / `2` 抑制（含杜比视界旁路）/ `3` 片尾 / `4` 重复帧。
 
 ## 6. 硬约束
 
@@ -143,7 +172,9 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 2. **单进程只一种帧尺寸**，换分辨率要重启进程；`sr` 的目标尺寸同样在进程内固定，开关超分或换目标也要重启。
 3. 插件不改 fps 只改帧数，必须 `AssumeFPS`（模块已做）。`multi=1`（只超分）不插帧，帧率不变。
 4. NGX 每进程只初始化一次：`vdlssg` 与 `vxessfg` 不能同进程。
-5. 不做 HDR 色调映射：输出按 8/10 bit SDR 观感处理。
+5. **HDR**：DLSS-G / XeSS-FG 在 HDR10（PQ/HLG）输入上按**线性光**插值（上传时解码、回读时再编码），
+   SDR 与其它色彩空间仍按码值域处理，不需要先 tonemap；杜比视界整段旁路（`fallback=2`，不生成中间帧）；
+   VFG 仍在码值域插值；HDR10+ 动态元数据只复制相邻源帧、不插值。细节与实测见 [[4_FrameGen_基准与FAQ]]。
 
 ## 7. 怎么验证装好了
 

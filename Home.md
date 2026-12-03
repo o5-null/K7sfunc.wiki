@@ -20,9 +20,11 @@
 
 ## 当前版本
 
-`1.9.0+pre.10` —— 上游 `1.9.0` + 预设层 + 帧生成五引擎 + vpy 宿主层；
-`pre.10` 起 VFG 多了一个模型档位 `mode`（low / medium / high，默认 medium），
-脚本、OSD 与 `VFG_NV` 都能调，见 [[4_FrameGen]]。
-本版起新增 ANR 预设（2-6×，仅 VS 插件，引擎包随 release 附件）。
-本版起 DLSS-G 支持超分（`sr` / `sr_order`，`multi=1` 为只超分），右键菜单有「DLSS 超分」段，
+`1.9.0+pre.14` —— 上游 `1.9.0` + 预设层 + 帧生成五引擎 + vpy 宿主层 + 补帧前处理；
+VFG 有模型档位 `mode`（low / medium / high，默认 medium），脚本、OSD 与 `VFG_NV` 都能调，
+见 [[4_FrameGen]]。
+新增 ANR 引擎预设（2-6×，仅 VS 插件，引擎包随 release 附件）。
+DLSS-G 支持超分（`sr` / `sr_order`，`multi=1` 为只超分），右键菜单有「DLSS 超分」段，
 细节参数在「设置」参数面板。
+`pre.14` 起补上 `duplicate` / `force8bit` / `stats` 三个公共选项、原生滤镜参数子菜单
+（切镜 / 去重 / 模型档位）与 `DEDUP` 补帧前处理模块；VFG 单对上限从 6× 提到 8×。
