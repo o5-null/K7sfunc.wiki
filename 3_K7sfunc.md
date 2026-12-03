@@ -93,8 +93,8 @@ VFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None
 | <kbd>mode</kbd> | `1` | 模型档位：`0` low / `1` medium / `2` high。medium 与 high 的 PSNR-Y 只差 0.4 dB，速度却快一倍多，显存也从整套 1.4 GB 降到 0.7 GB；越界钳回 0–2 |
 
 > [!NOTE]
-> 单个 CUDA context 连续出帧：medium 档 1080p 整套模型约 0.7 GB、首次加载 1.5–2.5 秒（high 档 1.4 GB / 0.5–0.7 秒）；2×–8× 在 10 GB 卡上均可行，4K 8× 显存约 1.6 GB 占用、但吞吐受 GPU 限制。
-> 引擎包（NVIDIA Video Effects SDK 运行时）不在公开包里，需自备。
+> 单个 CUDA context 连续出帧：medium 档 1080p 整套模型约 0.7 GB、首次加载 1.5–2.5 秒（high 档 1.4 GB / 0.5–0.7 秒）；2-8× 在 10 GB 卡上均可行，4K 8× 显存约 1.6 GB 占用、但吞吐受 GPU 限制。
+> 引擎包（NVIDIA Video Effects SDK 运行时）随 release 附件提供（`vs-plugins\vfg`），单独分发时注意 SDK 条款。
 
 ***
 
@@ -107,7 +107,7 @@ VFG_NV(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None
 FSR4(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
 ```
 
-用 AMD FidelityFX FSR 4 帧生成补帧，**固定 2 倍**。
+用 AMD FidelityFX Frame Generation（FSR4）补帧，**固定 2 倍**。
 
 ||||
 |:---|:---|:---|
@@ -122,21 +122,22 @@ FSR4(input=?, multi=2, scene_threshold=0.25, camera=0, fps_in=23.976, gpu=None, 
 ### ANR
 
 > 所需依赖：  
-> plugins: [vs-framegen](https://github.com/o5-null/vs-framegen)（`vanr.dll` + 自备 `anr` 引擎包）
+> plugins: [vs-framegen](https://github.com/o5-null/vs-framegen)（`vanr.dll` + `anr` 引擎包，随 release 附件）
 
 ```python
 ANR(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
 ```
 
-用 Apex Neural Rendering 的 OptiScaler 提供者补帧，**2–6 倍**（`nr_fg.ini` 的 `max_generated=5`）。
+用 Apex Neural Rendering 的 OptiScaler 提供者补帧，**2-6 倍**（`nr_fg.ini` 的 `max_generated=5`）。
 
 ||||
 |:---|:---|:---|
 | <kbd>proxy_dir</kbd> | 字符串 | ANR 引擎包目录，空则按 `vanr.dll` 同级的 `anr\` |
 
 > [!NOTE]
-> 引擎包没有再分发许可，发行包里不含：把 ANR 安装目录整份放进 `vs-plugins\anr\`，
-> `nr_fg.ini` 必须在这个目录里；缺件时报 `vanr: no Apex Neural Rendering provider under …`。
+> 引擎包的上游授权不明确（包内无 LICENSE/NOTICE）：release 附件带了 `vs-plugins\anr\`，再分发自行确认授权；
+> 自己装时把 ANR 安装目录整份放进 `vs-plugins\anr\`，`nr_fg.ini` 必须在这个目录里；
+> 缺件时报 `vanr: no Apex Neural Rendering provider under …`。
 > 最小分辨率 640×360；只有 VS 插件，**没有原生滤镜**（不参与 `k7f_multi` 的 playkit 链）。
 
 ## 运动补偿 · 帧生成（mpv 脚本宿主）

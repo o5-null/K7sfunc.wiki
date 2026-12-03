@@ -5,11 +5,11 @@
 
 | DLL | 引擎 | 后端 | 引擎包 | 倍率 |
 | --- | --- | --- | --- | --- |
-| `vdlssg.dll` | NVIDIA DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6×（`multi=1` 为只超分） |
-| `vxessfg.dll` | Intel XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
-| `vvfg.dll` | NVIDIA Video Frame Generation | CUDA | `vfg` | 2×–8× |
-| `vfsr4.dll` | AMD FSR 4 | Vulkan 导入桥 | `fsr4` | 固定 2× |
-| `vanr.dll` | Apex Neural Rendering | D3D12 | `anr`（用户自备） | 2×–6× |
+| `vdlssg.dll` | DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6×（`multi=1` 为只超分） |
+| `vxessfg.dll` | XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
+| `vvfg.dll` | VFG（NVIDIA Video Frame Generation） | CUDA | `vfg` | 2×–8× |
+| `vfsr4.dll` | FSR4（AMD FidelityFX Frame Generation） | Vulkan 导入桥 | `fsr4` | 固定 2× |
+| `vanr.dll` | ANR（Apex Neural Rendering） | D3D12 | `anr` | 2×–6× |
 
 ## 1. 装到 mpv 包里
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | `<包根>\vs-plugins\` | 五个 DLL |
 | `<包根>\vs-plugins\bin\<引擎>\` | 引擎包（`dlss45` / `xessfg` / `vfg` / `fsr4`） |
-| `<包根>\vs-plugins\anr\` | ANR 引擎包（用户自备，`nr_fg.ini` 必须在本目录） |
+| `<包根>\vs-plugins\anr\` | ANR 引擎包（`nr_fg.ini` 必须在本目录；release 附件已带） |
 | `<包根>\portable_config\vs\` | `MEMC_DLSSG_NV.vpy` 等五个脚本 |
 
 引擎包也可以与 DLL 同级平铺（`vs-plugins\dlss45\`），插件两种都会找；脚本按
@@ -30,8 +30,9 @@
 > 依次 `core.std.LoadPlugin`，所以放在 `vs-plugins\` 有效；自己拼 vpy 时也要显式加载，
 > 或者干脆把 DLL 放进自动加载目录。五个插件在 VS R82（API 4）上实测均可加载。
 
-`dlss45` / `xessfg` / `vfg` 随发行 zip 提供（`vfg` 需注意 SDK 条款）；`fsr4` 因许可限制不在公开包里，
-`anr` 则**从不随包**（无公开再分发许可），两者都需自备，见 [[5_许可与第三方]]。
+`dlss45` / `xessfg` / `vfg` / `fsr4` / `anr` 都随发行 zip 提供，`vfg` / `fsr4` 目录内带各自
+`licenses\`；`anr` 包来自游戏随附的私有运行时，包内没有 LICENSE/NOTICE，随附件分发与再分发
+请自行确认授权。源码仓库本身仍不保存这些二进制，见 [[5_许可与第三方]]。
 
 ## 2. 环境要求
 
@@ -49,11 +50,11 @@
 
 | 脚本 | 引擎 | 倍率 | 额外选项 |
 | --- | --- | --- | --- |
-| `MEMC_DLSSG_NV.vpy` | DLSS-G | 1–6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
+| `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
-| `MEMC_VFG_NV.vpy` | VFG | 2–8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
+| `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
-| `MEMC_ANR.vpy` | ANR | 2–6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
+| `MEMC_ANR.vpy` | ANR | 2-6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
 
 公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
@@ -134,7 +135,7 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 | `log` | 0 | 每帧向 stderr 打一行毫秒数 |
 | `mv` | 无 | 可选光流剪辑；实测运行库基本不用，可以不给 |
 
-输出帧属性（四个插件同名）：`_DLSSGGenerated`、`_DLSSGFallback`、`_DLSSGSceneCut`、`_DLSSGMultiFrameIndex`。
+输出帧属性（五个插件同名）：`_DLSSGGenerated`、`_DLSSGFallback`、`_DLSSGSceneCut`、`_DLSSGMultiFrameIndex`。
 
 ## 6. 硬约束
 
