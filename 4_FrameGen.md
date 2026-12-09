@@ -58,6 +58,8 @@
 
 公共选项：<kbd>Multi</kbd> / <kbd>Scene</kbd> / <kbd>Dup</kbd> / <kbd>Gpu</kbd> / <kbd>Pre_H</kbd> / <kbd>Log</kbd> / <kbd>Stats</kbd>。
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
+
+GPU 上下载的收敛（`Resident` 开关、vpy 显式链写法与退化规则）见 [[4_FrameGen_GPU驻留]]。
 `Scene` 是切镜阈值（默认 `0.12`），`Dup` 是重复帧阈值（默认 `0.005`），两者都是 0–1、`0` 关闭，判据见下节。
 `Log` 每帧往 stderr 打一行耗时；`Stats` 每 0.5 s 写 `<脚本>.k7f-stats.json`，参数面板的「耗时显示」把它画在 OSD 上方。
 <kbd>Mode</kbd> 只有 VFG 有（`mode=0/1/2`，默认 `1` medium）：medium 与 high 的画质只差 0.4 dB PSNR-Y，
