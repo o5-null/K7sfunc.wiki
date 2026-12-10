@@ -126,7 +126,7 @@ python utils\gpu_resident_check.py fallback
 
   ```python
   clip = core.std.GPUUpload(video_in)
-  clip = k7f.GPU_SCENE(clip, scene=Scene, script_file=__file__)
+  clip = k7f.GPU_SCENE(clip, scene_threshold=Scene, script_file=__file__)
   clip = k7f.GPU_CADENCE(clip, script_file=__file__)
   out = k7f.FRAMEGEN_VPY(clip, __file__, …, resident=Resident, stack=True,
                          scene=Scene, duplicate=0)
@@ -137,7 +137,8 @@ python utils\gpu_resident_check.py fallback
   - 切镜：`fg_pair.cpp` / `vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp` 探测
     `_SceneChangeNext` / `_SceneChangePrev`，存在即按属性决策、不再测量。
   - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，按"去重 + 拉长插值区间 +
-    每位置复制 k 次"处理（见下节）。`vdlssg` 暂未接节奏，仍逐对插值。
+    每位置复制 k 次"处理（见下节）。`vdlssg` 用同一条公式（`residentRun` 的 pass2 取
+    `multiFrameIndex = p`），两个引擎行为一致。
 - 检测口径与插件内建 HOG 相同。切镜前后输出逐帧一致（vvfg 旧插件 vs 新插件 10/10 帧字节相同）。
   一拍二合成源上，组 `[V,V]` 的 4 个输出从 V 逐步过渡到下一张 H
   （实测采样 8,224,224 → 54,101,197 → 77,71,149 → 86,43,111），不再"停一格、冲一格"。
@@ -174,3 +175,44 @@ python utils\gpu_resident_check.py fallback
   位移摊到整组，节奏均匀。
 - 末组后面没有不同帧时（片尾）退回逐对插值，只复制源帧。
 - 引擎的 `FrameMultiplier` 只跟 `M` 走（`M ≤ 8`），与一拍几无关。
+
+## 9. 调试叠加（帧类型 / 切镜 / 去重）
+
+`VPY_DEBUG_OVERLAY(clip, scale=None, alignment=9)` 在帧右上角画两行 ASCII 文字：
+
+```
+GEN
+CUT0 DUP0
+```
+
+第一行是帧类型：
+
+| 标签 | 含义 | 来源 |
+| --- | --- | --- |
+| `SRC` | 原始源帧（slot 0） | `_DLSSGGenerated=0` |
+| `GEN` | 真正由引擎插出来的帧 | `_DLSSGGenerated=1` 且 `_DLSSGFallback=0` |
+| `HOLD` | 复制/保持帧（切镜、重复、末帧、抑制） | `_DLSSGGenerated=1` 且 `_DLSSGFallback≠0` |
+| `???` | 帧上没有这些属性 | — |
+
+第二行 `CUT0/1` 来自 `_DLSSGSceneCut`，`DUP0/1` 来自 `_DLSSGDuplicate`；
+属性缺失时显示 `?`。
+
+- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，显存帧直接进、直接出，输出仍是
+  GPU 帧；实测 1080p 约 1 ms/帧，`Resident=2` 的链尾不会因此回读。函数内部用
+  `FrameEval` 在 12 个固定文字的 `text.Text` 节点里按帧属性选一个，不在回调里新建节点。
+- **中文限制**：`std.Text` 的内置字体只有 Latin-1，中文会按 UTF-8 字节画成乱码，
+  所以标签固定用 ASCII。要中文得换带字体渲染的 text/subtitle 插件。
+- **vpy 写法**（`MEMC_VFG_NV.vpy` / `MEMC_DLSSG_NV.vpy`）：
+
+  ```python
+  Debug = False   # 调试时改 True
+  ...
+  out = core.std.GPUDownload(out) if Resident == 1 else out
+  out = k7f.VPY_DEBUG_OVERLAY(out) if Debug else out
+  out.set_output()
+  ```
+
+  放在链尾回读之后：`Resident=1` 时是 CPU 帧、不重复上传；`Resident=2` 时是 GPU 帧、
+  直接画。`scale=None` 按帧高自动选（1080p → 3，2160p → 6）。
+- 验证：合成 1080p 帧上 CPU 与 GPU 输出逐像素相同；`Resident=2` 端到端（mpv interop）
+  日志出现 `GPU path enabled`，右上角文字区域有像素；`Debug=False` 时该区域为 0。

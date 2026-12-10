@@ -13,7 +13,7 @@
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
 | `src/k7sfunc/mod_memc.py` | **纯追加** 五个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` / `ANR`（内部共用 `FRAMEGEN_HUB`） |
 | `src/k7sfunc/mod_dedup.py` | **新增** `DEDUP`：补帧前删重复帧（一拍二/一拍三源），仅离线 vspipe 路径可用 |
-| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH`。`pre.14` 起支持 `duplicate` / `force8bit` / `stats`；`vdlssg` 增加 `sr` / `sr_order`（DLSS 超分，`multi=1` 为只超分），`vvfg` 增加 `mode`（模型档位） |
+| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` / `VPY_DEBUG_OVERLAY`（帧右上角调试叠加）。`pre.14` 起支持 `duplicate` / `force8bit` / `stats`；`vdlssg` 增加 `sr` / `sr_order`（DLSS 超分，`multi=1` 为只超分），`vvfg` 增加 `mode`（模型档位） |
 | `mpv/portable_config/vs/` | 新增五个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` / `MEMC_ANR.vpy`（只留用户选项，约 45 行） |
 | `mpv/portable_config/scripts/` | `k7f_multi.lua` 统一倍数/原生滤镜参数（切镜、去重、VFG 档位、日志）与 DLSS 超分入口；`k7f_vpypar.lua` 参数面板与耗时行；`k7f_bridge.lua` 错误块上报 |
 
