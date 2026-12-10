@@ -136,10 +136,8 @@ python utils\gpu_resident_check.py fallback
 - 插件侧：
   - 切镜：`fg_pair.cpp` / `vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp` 探测
     `_SceneChangeNext` / `_SceneChangePrev`，存在即按属性决策、不再测量。
-  - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，对组 `[g, g+k-1]` 用
-    `(g, g+k)` 整组插值：引擎 `FrameMultiplier = k*multi`，第 j 个输出取 `dst[j-1]`，
-    同组只生成一次。`k*multi > 8`（引擎只有 8 个输出面）或组后没有不同帧时退回逐对插值。
-    `vdlssg` 暂未接节奏，仍逐对插值。
+  - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，按"去重 + 拉长插值区间 +
+    每位置复制 k 次"处理（见下节）。`vdlssg` 暂未接节奏，仍逐对插值。
 - 检测口径与插件内建 HOG 相同。切镜前后输出逐帧一致（vvfg 旧插件 vs 新插件 10/10 帧字节相同）。
   一拍二合成源上，组 `[V,V]` 的 4 个输出从 V 逐步过渡到下一张 H
   （实测采样 8,224,224 → 54,101,197 → 77,71,149 → 86,43,111），不再"停一格、冲一格"。
@@ -150,3 +148,29 @@ python utils\gpu_resident_check.py fallback
   - `vdlssg` + `sr=` 的 RGBS 输入由插件内部转换，属性随 resize 保留。
 - 部署：`vsgpucopy.dll` 与 `vsgpu_kernels.cubin` 都要进 `vs-plugins`（`vk-interop/build.ps1`
   部署表已加）。`Scene`/`Cadence` 模式要求 cubin 带 `scene_measure`，缺了会在建节点时报错。
+
+
+### 8.1 一拍二 / 一拍三的实际处理
+
+设检测到组 `[g, g+k-1]`（k=2 一拍二、k=3 一拍三），组后的第一张不同帧是 `h = g+k`，
+输出倍率 `multi = M`。
+
+1. **去重（概念上）**：组内 k 帧是同一张图，只保留 `g`，重复的 k-1 帧不再单独插值。
+2. **拉长插值区间**：用 `g → h` 这个大区间，按 M 个位置切分，第 p 个位置
+   `t = p / M`（p = 0 … M-1）。
+3. **复制保帧率**：每个位置重复 k 次，输出帧数仍是 `N × M`，时长与帧率不变。
+
+对输出帧号 n：`j = n - g*M`，`p = ⌊j / k⌋`；
+`p == 0` 输出 `g` 本身，否则输出 `g → h` 的第 p 个插值帧。
+引擎侧 `FrameMultiplier = M`（一次生成 M-1 张），同组只生成一次，第 p 个取 `dst[p-1]`。
+
+例：源 `A A B B C C`（一拍二，k=2），M=2
+
+| 输出 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8… |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 内容 | A | A | A→B(.5) | A→B(.5) | B | B | B→C(.5) | B→C(.5) | C… |
+
+- 原来插件“整组复制”得到的是 `A A A A B B…`（停两格、动一格）；现在是 `A A i i B B…`，
+  位移摊到整组，节奏均匀。
+- 末组后面没有不同帧时（片尾）退回逐对插值，只复制源帧。
+- 引擎的 `FrameMultiplier` 只跟 `M` 走（`M ≤ 8`），与一拍几无关。
