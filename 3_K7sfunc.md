@@ -177,7 +177,8 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 | <kbd>engine</kbd> | `vdlssg`\|`vxessfg`\|`vvfg`\|`vfsr4`\|`vanr`\|`vaji` | 用哪个引擎，同时决定读哪些键 |
 | <kbd>script_file</kbd> | 字符串 | 传 `__file__`：用于找插件、决定 `<脚本>.k7f.json` / `.k7f-stats.json` 的位置 |
 | <kbd>user_data</kbd> | 字符串 | 传 `globals().get("user_data")`，即 mpv 的 `user-data` |
-| <kbd>duplicate</kbd> | 0–1，默认 `0.005` | 重复帧阈值：32px 块内亮度最大差低于它就整组复制前一帧、跳过引擎；`0` 关闭 |
+| <kbd>duplicate</kbd> | 0–1，默认 `0.005` | 旧内建重复帧阈值：32px 块内亮度最大差低于它就整组复制前一帧、跳过引擎；`0` 关闭。驻留时由节奏组取代 |
+| <kbd>cadence</kbd> | 0–1，默认 `0.005` | 节奏阈值：`GPU_CADENCE` 用同口径把连续重复帧并成一拍二 / 一拍三，插件按组插值；`0` 关闭 |
 | <kbd>force8bit</kbd> | `True`\|`False` | GPU 回读强制按 8bit 打包：省一半回读带宽、更快；10bit 源会掉精度 |
 | <kbd>stats</kbd> | `True`\|`False` | 每 0.5 s 写 `<脚本>.k7f-stats.json`（构图各阶段 + 逐帧延迟/在飞帧数/切镜数），OSD 耗时行读它 |
 | <kbd>publish</kbd> | `True`\|`False` | `False` 时不写 `<脚本>.k7f.json` 上行报告（多阶段脚本最后统一上报用） |
@@ -191,8 +192,8 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 `mode=0` 是合法取值，`user-data="mode=0"` 与 `VVFG_MODE=0` 都能生效。
 
 取值优先级 **脚本字面量 < 环境变量 `<NS>_<KEY>`（如 `VDLSSG_MULTI=4`、`VDLSSG_FORCE8BIT=1`）< `user-data`**，
-之后按引擎允许表再钳一次（`multi` 见上表、`scene`/`duplicate` 0–1、`mode` 0–2、其余下限 0），非法值只提示一次。
-老构建的插件不认识 `duplicate_threshold` / `force8bit` 时，宿主会去掉这两个键重建一次并提示（重复帧阈值不生效）。
+之后按引擎允许表再钳一次（`multi` 见上表、`scene`/`duplicate`/`cadence` 0–1、`mode` 0–2、其余下限 0），非法值只提示一次。
+老构建的插件不认识 `duplicate_threshold` / `cadence_threshold` / `force8bit` 时，宿主会去掉这些键重建一次并提示。
 
 与 `DLSSG_NV` 这类算子的区别：
 

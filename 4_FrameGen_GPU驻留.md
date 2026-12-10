@@ -112,9 +112,9 @@ python utils\gpu_resident_check.py fallback
 
 ## 8. 切镜 / 节奏检测移入 k7（GPU 驻留，vpy 显式调用）
 
-原来由 vvfg / vdlssg 插件内部做的 HOG 切镜测量移出到 k7 的公用函数；重复帧不再"删"或
-"hold"，改为一拍二 / 一拍三的节奏检测，插件按组插值。检测不再由 `FRAMEGEN_VPY` 隐式插入，
-由 `.vpy` 显式调用。
+原来由 vvfg / vdlssg 插件内部做的 HOG 切镜测量移出到 k7 的公用函数；去重不再单独存在，
+已并入一拍二 / 一拍三的节奏组（组内 k 帧只保留组首，按组插值）。检测不再由
+`FRAMEGEN_VPY` 隐式插入，由 `.vpy` 显式调用。
 
 - 两个公用函数（`k7sfunc/src/k7sfunc/mod_vpy.py`）：
   - `GPU_SCENE(clip, scene_threshold=0.12, script_file=…)` → `vsgpucopy.Scene`，
@@ -127,18 +127,20 @@ python utils\gpu_resident_check.py fallback
   ```python
   clip = core.std.GPUUpload(video_in)
   clip = k7f.GPU_SCENE(clip, scene_threshold=Scene, script_file=__file__)
-  clip = k7f.GPU_CADENCE(clip, script_file=__file__)
+  clip = k7f.GPU_CADENCE(clip, cadence_threshold=Dup, script_file=__file__)
   out = k7f.FRAMEGEN_VPY(clip, __file__, …, resident=Resident, stack=True,
-                         scene=Scene, duplicate=0)
+                         scene=Scene, duplicate=0, cadence=Dup)
   ```
 
-  驻留时 `duplicate=0` 关掉插件内建重复帧测量；非驻留仍用插件自己的 `Scene`/`Dup` 阈值。
+  驻留时 `duplicate=0` 关掉插件旧的重复帧测量；`Dup` 作为 `cadence=Dup` 传给
+  `GPU_CADENCE`（节奏阈值），去重已并入节奏组。非驻留时同一个 `Dup` 由插件内建的
+  cadence 检测使用，`duplicate_threshold` 只是旧名。
 - 插件侧：
   - 切镜：`fg_pair.cpp` / `vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp` 探测
     `_SceneChangeNext` / `_SceneChangePrev`，存在即按属性决策、不再测量。
-  - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，按"去重 + 拉长插值区间 +
-    每位置复制 k 次"处理（见下节）。`vdlssg` 用同一条公式（`residentRun` 的 pass2 取
-    `multiFrameIndex = p`），两个引擎行为一致。
+  - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，按节奏组处理：
+    组首 + 拉长插值区间 + 每位置复制 k 次（见下节）。`vdlssg` 用同一条公式
+    （`residentRun` 的 pass2 取 `multiFrameIndex = p`），两个引擎行为一致。
 - 检测口径与插件内建 HOG 相同。切镜前后输出逐帧一致（vvfg 旧插件 vs 新插件 10/10 帧字节相同）。
   一拍二合成源上，组 `[V,V]` 的 4 个输出从 V 逐步过渡到下一张 H
   （实测采样 8,224,224 → 54,101,197 → 77,71,149 → 86,43,111），不再"停一格、冲一格"。
@@ -163,7 +165,7 @@ python utils\gpu_resident_check.py fallback
 设检测到组 `[g, g+k-1]`（k=2 一拍二、k=3 一拍三），组后的第一张不同帧是 `h = g+k`，
 输出倍率 `multi = M`。
 
-1. **去重（概念上）**：组内 k 帧是同一张图，只保留 `g`，重复的 k-1 帧不再单独插值。
+1. **节奏组（概念上）**：组内 k 帧是同一张图，只保留组首 `g`，组内其余 k-1 帧不再单独插值。
 2. **拉长插值区间**：用 `g → h` 这个大区间，按 M 个位置切分，第 p 个位置
    `t = p / M`（p = 0 … M-1）。
 3. **复制保帧率**：每个位置重复 k 次，输出帧数仍是 `N × M`，时长与帧率不变。
@@ -183,13 +185,13 @@ python utils\gpu_resident_check.py fallback
 - 末组后面没有不同帧时（片尾）退回逐对插值，只复制源帧。
 - 引擎的 `FrameMultiplier` 只跟 `M` 走（`M ≤ 8`），与一拍几无关。
 
-## 9. 调试叠加（帧类型 / 切镜 / 去重）
+## 9. 调试叠加（帧类型 / 切镜 / 节奏）
 
 `VPY_DEBUG_OVERLAY(clip, scale=None, alignment=9)` 在帧右上角画两行 ASCII 文字：
 
 ```
 GEN
-CUT0 DUP0
+CUT0 RUN2
 ```
 
 第一行是帧类型：
@@ -198,15 +200,22 @@ CUT0 DUP0
 | --- | --- | --- |
 | `SRC` | 原始源帧（slot 0） | `_DLSSGGenerated=0` |
 | `GEN` | 真正由引擎插出来的帧 | `_DLSSGGenerated=1` 且 `_DLSSGFallback=0` |
-| `HOLD` | 复制/保持帧（切镜、重复、末帧、抑制） | `_DLSSGGenerated=1` 且 `_DLSSGFallback≠0` |
+| `HOLD` | 切镜/末帧/抑制的复制帧 | `_DLSSGGenerated=1` 且 `_DLSSGFallback` 为 1/2/3 |
+| `DUP` | 旧内建去重的复制帧 | `_DLSSGGenerated=1` 且 `_DLSSGFallback=4` |
 | `???` | 帧上没有这些属性 | — |
 
-第二行 `CUT0/1` 来自 `_DLSSGSceneCut`，`DUP0/1` 来自 `_DLSSGDuplicate`；
-属性缺失时显示 `?`。
+第二行：
 
-- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，接受显存帧、输出仍是显存帧，输出仍是
-  GPU 帧；实测 1080p 约 1 ms/帧，`Resident=2` 的链尾不会因此回读。函数内部用
-  `FrameEval` 在 12 个固定文字的 `text.Text` 节点里按帧属性选一个，不在回调里新建节点。
+- `CUT0/1` 来自 `_DLSSGSceneCut`；
+- `RUN1/2/3` 来自 `_CadenceRun`：`1` = 不在节奏组内，`2/3` = 一拍二 / 一拍三；
+- 属性缺失时显示 `?`。
+
+驻留时去重已并入 `GPU_CADENCE` 的节奏组，`DUP` 不会再出现，看 `RUN2/3`；
+`DUP` 只会在 `Resident=0` 的旧内建去重路径出现。
+
+- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，接受显存帧、输出仍是 GPU 帧；
+  实测 1080p 约 1 ms/帧，`Resident=2` 的链尾不会因此回读。函数内部用
+  `FrameEval` 在 24 个固定文字的 `text.Text` 节点里按帧属性选一个，不在回调里新建节点。
 - **中文限制**：`std.Text` 的内置字体只有 Latin-1，中文会按 UTF-8 字节画成乱码，
   所以标签固定用 ASCII。要中文得换带字体渲染的 text/subtitle 插件。
 - **vpy 写法**（`MEMC_VFG_NV.vpy` / `MEMC_DLSSG_NV.vpy`）：

@@ -52,7 +52,7 @@
 | --- | --- | --- | --- |
 | `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
-| `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high）、<kbd>Dup</kbd>（重复帧阈值） |
+| `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high）、<kbd>Dup</kbd>（节奏阈值） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
 | `MEMC_ANR.vpy` | ANR | 2-6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
 
@@ -60,18 +60,22 @@
 `Pre_H` 是预缩后的高度（`0` 不缩），在补帧前先等比缩小，省显存。
 
 GPU 上下载的收敛（`Resident` 开关、vpy 显式链写法与退化规则）见 [[4_FrameGen_GPU驻留]]。
-`Scene` 是切镜阈值（默认 `0.12`），`Dup` 是重复帧阈值（默认 `0.005`），两者都是 0–1、`0` 关闭，判据见下节。
+`Scene` 是切镜阈值（默认 `0.12`），`Dup` 是节奏阈值（默认 `0.005`），两者都是 0–1、`0` 关闭，判据见下节。
 `Log` 每帧往 stderr 打一行耗时；`Stats` 每 0.5 s 写 `<脚本>.k7f-stats.json`，参数面板的「耗时显示」把它画在 OSD 上方。
 <kbd>Mode</kbd> 只有 VFG 有（`mode=0/1/2`，默认 `1` medium）：medium 与 high 的画质只差 0.4 dB PSNR-Y，
 显存却从整套 1.4 GB 降到 0.7 GB；1080p 每输出帧实测 medium 约 3 ms、high 约 5–6 ms
 （单 context + batch；早期未批处理口径 high 会到 16 ms 级）。
 
-### 切镜 / 重复帧 / 耗时
+### 切镜 / 节奏 / 耗时
 
 - **切镜（`scene`）**：两帧亮度的**梯度方向直方图**（HOG）距离，与亮度无关，所以闪光、曝光跳变不会误判；
   默认 `0.12`，快节奏素材可调到 `0.15`–`0.2`，`0` 关闭。判到切镜时整对 hold、不生成中间帧。
-- **重复帧（`duplicate`）**：32px 块内亮度最大差低于阈值时，整组输出复制前一帧并跳过引擎；
-  默认 `0.005`，与离线 `DEDUP` 模块同口径。插件只复制、不删帧，所以能在 mpv 播放链里用。
+- **节奏（`cadence`，即脚本里的 `Dup`）**：一拍二 / 一拍三检测，组内重复帧不再单独插值，
+  而是用「组首 → 组后第一张」拉长插值区间、每位置复制 k 次，帧数与时长不变。
+  默认 `0.005`，与离线 `DEDUP` 模块同口径；插件只复制、不删帧，所以能在 mpv 播放链里用。
+  驻留（`Resident>0`）时由 `k7f.GPU_CADENCE` 在显存上打组标记并关掉插件旧内建去重，
+  `Dup` 这时候作为 `cadence_threshold` 传给 `GPU_CADENCE`；`Resident=0` 时同一个 `Dup`
+  由插件内建的 cadence 检测使用，旧的 `duplicate_threshold` 保留为旧名。
 - **`force8bit`**：让 GPU 回读按 8bit 打包（省一半带宽、更快）；8bit 源无感，10bit 源会掉精度。
   `MEMC_*.vpy` 没有这个选项，要用 `user-data="force8bit=1"` 或环境变量 `<NS>_FORCE8BIT=1`。
 - **`stats`**：构图各阶段耗时（一次性）与逐帧延迟（`avg`/`p50`/`p90`/`fps`/在飞帧数/切镜数）写到
@@ -148,7 +152,8 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 | --- | --- | --- |
 | `multi` | 2 | 每对相邻帧插 `multi-1` 张；VFG 单对上限 8 |
 | `scene_threshold` | 0.12 | 切镜阈值：两帧亮度梯度方向直方图（HOG）距离，与亮度无关；`0` 关闭。旧版是 8 采样平均绝对差，旧值 0.15/0.25 已不适用 |
-| `duplicate_threshold` | 0.005 | 重复帧阈值：32px 块内亮度最大差低于它就整组复制、跳过引擎；`0` 关闭。仅 `FRAMEGEN_VPY` 透传 |
+| `duplicate_threshold` | 0.005 | 旧内建重复帧阈值：32px 块内亮度最大差低于它就整组复制、跳过引擎；`0` 关闭。驻留时该路径被 `GPU_CADENCE` 的节奏组取代（`cadence_threshold` 同口径） |
+| `cadence_threshold` | 0.005 | 节奏阈值：`GPU_CADENCE` 用同口径的块差把连续重复帧并成一拍二 / 一拍三，插件按组插值；`0` 关闭 |
 | `force8bit` | 0 | GPU 回读强制 8bit 打包（省带宽、更快）；10bit 源掉精度。仅 `FRAMEGEN_VPY` 透传 |
 | `preset` | 无 | 仅 DLSS-G：`a` 默认模型、`c` FG Lite（每生成帧 GPU 时间少约 13%，HUD/遮挡边缘略软）。插件进程内固定，换档要重建滤镜；跑过 `c` 后引擎包里的 `dlssg_sm86.ini` 会停在 C |
 | `sr` | 无 | 仅 DLSS-G：超分目标尺寸，插件只收绝对 `WxH`；`2x` / `1080p` 这类写法由模块/脚本折算 |
@@ -167,6 +172,8 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 
 输出帧属性（五个插件同名）：`_DLSSGGenerated`、`_DLSSGFallback`、`_DLSSGSceneCut`、`_DLSSGMultiFrameIndex`。
 `_DLSSGFallback` 取 `0` 正常 / `1` 切镜 / `2` 抑制（含杜比视界旁路）/ `3` 片尾 / `4` 重复帧。
+驻留时 `GPU_CADENCE` 另写 `_CadenceStart` / `_CadenceRun`（`1` 不在组内，`2/3` 一拍二 / 一拍三）；
+去重此时由节奏组承担，`_DLSSGDuplicate` 恒为 `0`。调试叠加见 [[4_FrameGen_GPU驻留]] 第 9 节。
 
 ## 6. 硬约束
 
