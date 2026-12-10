@@ -15,7 +15,7 @@
 | `src/k7sfunc/mod_dedup.py` | **新增** `DEDUP`：补帧前删重复帧（一拍二/一拍三源），仅离线 vspipe 路径可用 |
 | `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` / `VPY_DEBUG_OVERLAY`（帧右上角调试叠加）。`pre.14` 起支持 `duplicate` / `force8bit` / `stats`；`vdlssg` 增加 `sr` / `sr_order`（DLSS 超分，`multi=1` 为只超分），`vvfg` 增加 `mode`（模型档位） |
 | `mpv/portable_config/vs/` | 新增五个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` / `MEMC_ANR.vpy`（只留用户选项，约 45 行） |
-| `mpv/portable_config/scripts/` | `k7f_multi.lua` 统一倍数/原生滤镜参数（切镜、去重、VFG 档位、日志）与 DLSS 超分入口；`k7f_vpypar.lua` 参数面板与耗时行；`k7f_bridge.lua` 错误块上报 |
+| `mpv/portable_config/scripts/` | `k7f_multi.lua` 统一倍数/原生滤镜参数（切镜、节奏/去重、VFG 档位、日志）与 DLSS 超分入口；`k7f_vpypar.lua` 参数面板与耗时行；`k7f_bridge.lua` 错误块上报 |
 
 新增模块依赖外部 VS 插件（[vs-framegen](https://github.com/o5-null/vs-framegen)），**不在 pip 包里**：
 插件 DLL 与引擎包由 mpv 包（mpv-lazy / mpv-playkit）的拓展包提供，见 [[4_FrameGen]]。
@@ -165,7 +165,7 @@ ANR(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=None, p
 
 ```python
 FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
-             multi=2, mode=1, scene=0.12, duplicate=0.005, force8bit=False,
+             multi=2, mode=1, scene=0.12, duplicate=0.005, cadence=0.005, force8bit=False,
              camera=0, preset=None, sr=None, sr_order=0,
              model=None, ensemble=False, backend="auto",
              pre_h=0, gpu=None, proxy_dir="", log=False, stats=False,
@@ -225,7 +225,7 @@ DEDUP(input, threshold=0.005, mode=1, sample_step=4, log=False)
 - 测量口径与插件一致：亮度按 `sample_step` 点采样后比 32px 块的最大绝对差；RGB 源先按 BT.709 转 GRAY。
 - 上游标了 `_SceneChangeNext` 的边界不判重（那里本来就有真实位移）；整片静止时删到只剩一帧没有意义，会原样返回。
 - **不能在 mpv 的 `vf=vapoursynth` 链里用**：那里的输入长度未知、按绝对帧号请求，删帧会让后续请求错位，函数会直接报错。
-  播放时请用插件的 `duplicate_threshold`（整组复制、帧数不变）；`DEDUP` 是 `vspipe` 离线路径的删帧版。
+  播放时请用插件的 `cadence_threshold`（节奏组、帧数不变）；`DEDUP` 是 `vspipe` 离线路径的删帧版。
 - 代价：判重要先把片源完整解码一遍，输出时再解码一遍，离线转码的解码时间约翻倍；判重本身只在小图上做减法。
 
 ***
@@ -236,7 +236,7 @@ DEDUP(input, threshold=0.005, mode=1, sample_step=4, log=False)
 VFG（上限 8×）两个引擎；XeSS-FG / FSR4 / ANR 没有原生滤镜，也没有 SR（超分只在 VS 插件链）。
 
 - `k7f_multi.lua` 把一套设置同时写进 vpy 的 `user-data` 和原生滤镜参数；改倍数 = 整条滤镜重建（引擎重新初始化），不是逐帧生效。
-- 原生滤镜同样读切镜/去重/VFG 档位：`cut` 默认 `0.12`、`dup` 默认 `0.005`、`mode` 默认 `1`；菜单在 `VF 滤镜 > 原生滤镜` 下，每个条目带一个参数子菜单。
+- 原生滤镜同样读切镜/节奏（字段仍叫 `dup`）/VFG 档位：`cut` 默认 `0.12`、`dup` 默认 `0.005`、`mode` 默认 `1`；菜单在 `VF 滤镜 > 原生滤镜` 下，每个条目带一个参数子菜单。
 - 没设过全局倍数时原生滤镜按 **2×**（`k7f_multi` 的 `NATIVE_DEFAULT`，与 `vf_playkit` 的默认一致）；状态存 `~~/_cache/k7f_multi.json`，换片/重启沿用。
 - 命令：`script-message-to k7f_multi set 4` / `clear` / `status`、`cut 0.2`、`dup 0.01`、`mode 2`、`native playkit:dll=vs-plugins/vdlssg.dll:proxy_dir=vs-plugins/dlss45`。
 
