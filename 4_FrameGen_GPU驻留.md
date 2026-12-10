@@ -197,7 +197,7 @@ CUT0 DUP0
 第二行 `CUT0/1` 来自 `_DLSSGSceneCut`，`DUP0/1` 来自 `_DLSSGDuplicate`；
 属性缺失时显示 `?`。
 
-- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，显存帧直接进、直接出，输出仍是
+- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，接受显存帧、输出仍是显存帧，输出仍是
   GPU 帧；实测 1080p 约 1 ms/帧，`Resident=2` 的链尾不会因此回读。函数内部用
   `FrameEval` 在 12 个固定文字的 `text.Text` 节点里按帧属性选一个，不在回调里新建节点。
 - **中文限制**：`std.Text` 的内置字体只有 Latin-1，中文会按 UTF-8 字节画成乱码，
