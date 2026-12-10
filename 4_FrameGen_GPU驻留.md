@@ -185,13 +185,13 @@ python utils\gpu_resident_check.py fallback
 - 末组后面没有不同帧时（片尾）退回逐对插值，只复制源帧。
 - 引擎的 `FrameMultiplier` 只跟 `M` 走（`M ≤ 8`），与一拍几无关。
 
-## 9. 调试叠加（帧类型 / 切镜 / 节奏）
+## 9. 调试叠加（帧类型 / 切镜累计 / 节奏）
 
-`VPY_DEBUG_OVERLAY(clip, scale=None, alignment=9)` 在帧右上角画两行 ASCII 文字：
+`VPY_DEBUG_OVERLAY(clip, scale=None, alignment=9, colors=None, gpu=None)` 在帧右上角画两行 ASCII 文字，并给盒子背景按状态上色：
 
-```
+```text
 GEN
-CUT0 RUN2
+CUT2 RUN2
 ```
 
 第一行是帧类型：
@@ -206,29 +206,72 @@ CUT0 RUN2
 
 第二行：
 
-- `CUT0/1` 来自 `_DLSSGSceneCut`；
-- `RUN1/2/3` 来自 `_CadenceRun`：`1` = 不在节奏组内，`2/3` = 一拍二 / 一拍三；
-- 属性缺失时显示 `?`。
+- `CUT{n}`：`n` 是**上次 seek 后**切镜点的累计数量。正常逐帧输出时递增；输出帧号不连续（seek/跳帧）或后退时清零；同一帧号被重复请求不会重复累加。`CUT0` 表示当前段还没有切镜。
+- `RUN1/2/3` 来自 `_CadenceRun`：`1` = 不在节奏组内，`2/3` = 一拍二 / 一拍三。
+- 属性缺失时显示 `???` / `CUT?` / `RUN?`。
 
 驻留时去重已并入 `GPU_CADENCE` 的节奏组，`DUP` 不会再出现，看 `RUN2/3`；
 `DUP` 只会在 `Resident=0` 的旧内建去重路径出现。
 
-- **GPU 驻留**：R82 的 `text.Text` 注册为 `vnode:all`，接受显存帧、输出仍是 GPU 帧；
-  实测 1080p 约 1 ms/帧，`Resident=2` 的链尾不会因此回读。函数内部用
-  `FrameEval` 在 24 个固定文字的 `text.Text` 节点里按帧属性选一个，不在回调里新建节点。
+### 背景色
+
+`colors` 是可选 dict，键 `default` / `cut` / `run1` / `run2` / `run3`，值是 RGB 0..255。
+每个键只影响自己的背景色，文字始终白色：
+
+| 状态 | 默认颜色 | RGB |
+| --- | --- | --- |
+| `default`（其他/缺属性） | 绿色 | `(0, 255, 0)` |
+| `cut`（切镜点那一帧） | 黄色 | `(255, 255, 0)` |
+| `run1` | 绿色 | `(0, 255, 0)` |
+| `run2` | 黄色 | `(255, 255, 0)` |
+| `run3` | 橙色 | `(255, 165, 0)` |
+
+同一帧多个状态时优先级 `cut > run3 > run2 > run1 > default`。例如把一拍三改成红色：
+
+```python
+out = k7f.VPY_DEBUG_OVERLAY(out, colors={"run3": (255, 0, 0)})
+```
+
+- `colors=None` 用上表默认值；未知键、非 3 元组会 warning 并忽略。
+- RGB 输入直接按 R/G/B 着色；YUV 用 BT.709 有限范围转换；GRAY 只取亮度。
+- `gpu` 可选：`None` 时自动读第一帧的 `gpu_resident`；vpy 里已知驻留状态时传
+  `gpu=bool(Resident == 2)`，避免在构图阶段先求值第一帧。
+
+### 实现与性能
+
+- 每个状态在黑色/GRAY 参考帧上画 `text.Text`；GRAY 上做 `Lut` 背景/文字 mask，
+  彩色参考上 `Lut` 出目标色；两次 `MaskedMerge`（先盒、后文字）。GRAY mask 会让
+  YUV 的 U/V 也按同一形状合并，避免只染 Y。
+- 节点按 `(类型, CUT 计数, RUN)` 缓存；每出现一个新的切镜计数会新建一组节点。
+  早期“24 个固定变体”的实现已改为按计数动态缓存。
+- GPU 上这些 filter 都支持 vnode：实测 640×360 约 1.2 ms/帧，1080p GPU 约 4 ms/帧
+  （CPU 约 10 ms/帧）。新计数首帧有一次性链构建开销（调试用）。
+- 非整数格式、帧数未知、没有 `GPUUpload` 时退化为只画文字、不染色。
+
+### vpy 写法
+
+```python
+Debug = False
+DebugColors = None   # 或 dict，见上
+...
+out = core.std.GPUDownload(out) if Resident == 1 else out
+out = k7f.VPY_DEBUG_OVERLAY(
+    out, colors=DebugColors, gpu=bool(Resident == 2),
+) if Debug else out
+out.set_output()
+```
+
+- 放在链尾回读之后：`Resident=1` 时是 CPU 帧、不重复上传；`Resident=2` 时是 GPU 帧、直接画。
+- `scale=None` 按帧高自动选（1080p → 3，2160p → 6）；`alignment=9` 是右上角。
+- 当前 resident `MEMC_VFG_NV.vpy` 的调试叠加是**常开**（该文件没有 `Debug` 开关）；
+  不需要时把调用改成 `if Debug else out` 或注释掉。
+
+### 验证
+
+- 合成 640×360 帧：CPU/GPU 输出逐像素相同（U 平面最多 1 LSB 舍入差）。
+- 状态映射：`CUT0` 绿、`CUT1` 黄、`RUN2` 黄、`RUN3` 橙；`CUT` 计数跨帧递增，
+  跳到远处帧后从 `CUT1` 重新开始。
+- `Resident=2` 端到端（vvfg）：GPU 帧 `True`，`_CadenceRun` 存在，右上角有彩色盒子；
+  `colors={"run3": (255, 0, 0)}` 可改成红色。
 - **中文限制**：`std.Text` 的内置字体只有 Latin-1，中文会按 UTF-8 字节画成乱码，
   所以标签固定用 ASCII。要中文得换带字体渲染的 text/subtitle 插件。
-- **vpy 写法**（`MEMC_VFG_NV.vpy` / `MEMC_DLSSG_NV.vpy`）：
-
-  ```python
-  Debug = False   # 调试时改 True
-  ...
-  out = core.std.GPUDownload(out) if Resident == 1 else out
-  out = k7f.VPY_DEBUG_OVERLAY(out) if Debug else out
-  out.set_output()
-  ```
-
-  放在链尾回读之后：`Resident=1` 时是 CPU 帧、不重复上传；`Resident=2` 时是 GPU 帧、
-  直接画。`scale=None` 按帧高自动选（1080p → 3，2160p → 6）。
-- 验证：合成 1080p 帧上 CPU 与 GPU 输出逐像素相同；`Resident=2` 端到端（mpv interop）
-  日志出现 `GPU path enabled`，右上角文字区域有像素；`Debug=False` 时该区域为 0。
