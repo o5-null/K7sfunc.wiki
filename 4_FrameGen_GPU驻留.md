@@ -110,27 +110,43 @@ python utils\gpu_resident_check.py fallback
 - 验收脚本：`utils/gpu_resident_check.py`；本轮实验日志在 `vs-framegen` 的
   `vk-interop/results/resident-*.log`。
 
-## 8. 切镜 / 重复帧检测移入 k7（Scene 阶段）
+## 8. 切镜 / 节奏检测移入 k7（GPU 驻留，vpy 显式调用）
 
-原来由 vvfg / vdlssg 插件内部做的 HOG 切镜与重复帧测量，现在移出到 k7 的公用函数，
-在显存里一次完成，两个引擎共用同一份结论。
+原来由 vvfg / vdlssg 插件内部做的 HOG 切镜测量移出到 k7 的公用函数；重复帧不再"删"或
+"hold"，改为一拍二 / 一拍三的节奏检测，插件按组插值。检测不再由 `FRAMEGEN_VPY` 隐式插入，
+由 `.vpy` 显式调用。
 
-- 公用函数：`k7f.GPU_SCENE(clip, scene_threshold=0.12, duplicate_threshold=0.005,
-  script_file=…)`（`mod_vpy.py`）。它加载 `vsgpucopy.dll` 并建一个 `vsgpucopy.Scene`
-  节点，输出帧**共享输入帧的平面**，只多写 `_SceneChangeNext` / `_DuplicateNext`
-  两个属性；像素不出显存，主机只回读 88 字节的测量块。
-- 自动接入：`FRAMEGEN_VPY` 在 `chain.resident` 且引擎是 `vvfg` / `vdlssg`、输入仍是
-  平面 YUV 时自动在插件前插入这一阶段，然后给插件传 `scene_threshold=0`、
-  `duplicate_threshold=0`。插件看到这两个属性就不再自己测量，只按属性里的结论决策
-  （`fg_pair.cpp` 的 `decidePairFromMeasure`，`vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp`
-  同样先探测属性）。
-- 检测口径与插件内建检测完全一致（同一个 `scene_measure` 核、同一份主机归约），所以
-  把检测移到 k7 前后输出逐帧一致（实测 10/10 帧字节相同）。
+- 两个公用函数（`k7sfunc/src/k7sfunc/mod_vpy.py`）：
+  - `GPU_SCENE(clip, scene_threshold=0.12, script_file=…)` → `vsgpucopy.Scene`，
+    写 `_SceneChangeNext`（切镜）；
+  - `GPU_CADENCE(clip, cadence_threshold=0.005, script_file=…)` → `vsgpucopy.Cadence`，
+    写 `_CadenceStart`（组首帧号）与 `_CadenceRun`（组长度 1..3）。
+  两者共用同一个 `scene_measure` 核，主机只回读 88 字节；输出帧共享输入平面，像素不出显存。
+- 模板写法（`MEMC_VFG_NV.vpy` / `MEMC_DLSSG_NV.vpy`，`Resident` 时）：
+
+  ```python
+  clip = core.std.GPUUpload(video_in)
+  clip = k7f.GPU_SCENE(clip, scene=Scene, script_file=__file__)
+  clip = k7f.GPU_CADENCE(clip, script_file=__file__)
+  out = k7f.FRAMEGEN_VPY(clip, __file__, …, resident=Resident, stack=True,
+                         scene=Scene, duplicate=0)
+  ```
+
+  驻留时 `duplicate=0` 关掉插件内建重复帧测量；非驻留仍用插件自己的 `Scene`/`Dup` 阈值。
+- 插件侧：
+  - 切镜：`fg_pair.cpp` / `vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp` 探测
+    `_SceneChangeNext` / `_SceneChangePrev`，存在即按属性决策、不再测量。
+  - 节奏：`vvfg` 的 GPU 路径读 `_CadenceStart/_CadenceRun`，对组 `[g, g+k-1]` 用
+    `(g, g+k)` 整组插值：引擎 `FrameMultiplier = k*multi`，第 j 个输出取 `dst[j-1]`，
+    同组只生成一次。`k*multi > 8`（引擎只有 8 个输出面）或组后没有不同帧时退回逐对插值。
+    `vdlssg` 暂未接节奏，仍逐对插值。
+- 检测口径与插件内建 HOG 相同。切镜前后输出逐帧一致（vvfg 旧插件 vs 新插件 10/10 帧字节相同）。
+  一拍二合成源上，组 `[V,V]` 的 4 个输出从 V 逐步过渡到下一张 H
+  （实测采样 8,224,224 → 54,101,197 → 77,71,149 → 86,43,111），不再"停一格、冲一格"。
 - 退化：
-  - 非驻留链（`Resident=0`）仍走插件内建检测，行为不变；
-  - `vsgpucopy.dll` 不在 `vs-plugins` 或没有编入 `Scene`：`GPU_SCENE` 抛错被捕获，
-    `[vpy]` warning 一次，保留插件内建检测，不影响播放；
-  - SR 路径（`vdlssg` + `sr=`）输入已转成 RGBS，跳过这一阶段（`Scene` 只吃 YUV）。
+  - `Resident=0` 仍走插件内建检测，行为不变；
+  - `vsgpucopy.dll` 缺失或未编 `Scene`/`Cadence`：`GPU_*` 捕获 `vs.Error`、warning 一次并
+    返回原 clip，播放不受影响；
+  - `vdlssg` + `sr=` 的 RGBS 输入由插件内部转换，属性随 resize 保留。
 - 部署：`vsgpucopy.dll` 与 `vsgpu_kernels.cubin` 都要进 `vs-plugins`（`vk-interop/build.ps1`
-  部署表已加）。`Scene` 模式要求 cubin 里带 `scene_measure`，缺了会在建节点时报错。
-
+  部署表已加）。`Scene`/`Cadence` 模式要求 cubin 带 `scene_measure`，缺了会在建节点时报错。
