@@ -109,3 +109,28 @@ python utils\gpu_resident_check.py fallback
   上传/回读节点在模板正文里显式写，模块不再暗中插入。
 - 验收脚本：`utils/gpu_resident_check.py`；本轮实验日志在 `vs-framegen` 的
   `vk-interop/results/resident-*.log`。
+
+## 8. 切镜 / 重复帧检测移入 k7（Scene 阶段）
+
+原来由 vvfg / vdlssg 插件内部做的 HOG 切镜与重复帧测量，现在移出到 k7 的公用函数，
+在显存里一次完成，两个引擎共用同一份结论。
+
+- 公用函数：`k7f.GPU_SCENE(clip, scene_threshold=0.12, duplicate_threshold=0.005,
+  script_file=…)`（`mod_vpy.py`）。它加载 `vsgpucopy.dll` 并建一个 `vsgpucopy.Scene`
+  节点，输出帧**共享输入帧的平面**，只多写 `_SceneChangeNext` / `_DuplicateNext`
+  两个属性；像素不出显存，主机只回读 88 字节的测量块。
+- 自动接入：`FRAMEGEN_VPY` 在 `chain.resident` 且引擎是 `vvfg` / `vdlssg`、输入仍是
+  平面 YUV 时自动在插件前插入这一阶段，然后给插件传 `scene_threshold=0`、
+  `duplicate_threshold=0`。插件看到这两个属性就不再自己测量，只按属性里的结论决策
+  （`fg_pair.cpp` 的 `decidePairFromMeasure`，`vfg_gpu_filter.cpp` / `dlssg_gpu_filter.cpp`
+  同样先探测属性）。
+- 检测口径与插件内建检测完全一致（同一个 `scene_measure` 核、同一份主机归约），所以
+  把检测移到 k7 前后输出逐帧一致（实测 10/10 帧字节相同）。
+- 退化：
+  - 非驻留链（`Resident=0`）仍走插件内建检测，行为不变；
+  - `vsgpucopy.dll` 不在 `vs-plugins` 或没有编入 `Scene`：`GPU_SCENE` 抛错被捕获，
+    `[vpy]` warning 一次，保留插件内建检测，不影响播放；
+  - SR 路径（`vdlssg` + `sr=`）输入已转成 RGBS，跳过这一阶段（`Scene` 只吃 YUV）。
+- 部署：`vsgpucopy.dll` 与 `vsgpu_kernels.cubin` 都要进 `vs-plugins`（`vk-interop/build.ps1`
+  部署表已加）。`Scene` 模式要求 cubin 里带 `scene_measure`，缺了会在建节点时报错。
+
