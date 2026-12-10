@@ -142,6 +142,13 @@ python utils\gpu_resident_check.py fallback
 - 检测口径与插件内建 HOG 相同。切镜前后输出逐帧一致（vvfg 旧插件 vs 新插件 10/10 帧字节相同）。
   一拍二合成源上，组 `[V,V]` 的 4 个输出从 V 逐步过渡到下一张 H
   （实测采样 8,224,224 → 54,101,197 → 77,71,149 → 86,43,111），不再"停一格、冲一格"。
+- 参数面（vpy 插件）：
+  - `scene_threshold` 仍可传，但只对非驻留有效；`duplicate_threshold` 保留为旧名；
+    新加 `cadence_threshold`（一拍二/三阈值，>0 时启用组调度并关掉 duplicate 的整组复制）。
+  - 驻留（`resident=2`）时 `FRAMEGEN_VPY` 不再发送这三个阈值；直接调用插件时若传了
+    `scene_threshold>0` 或 `cadence_threshold>0`，插件打一次 warning 说明以 k7 的属性为准。
+  - 非驻留时阈值生效，插件在 `log=1` 下打一行 `built-in detection on the CPU path`。
+  - 原生滤镜（`vf_playkit` / bridge desc）本次未改，仍按旧的 `scene/duplicate` 字段运行。
 - 退化：
   - `Resident=0` 仍走插件内建检测，行为不变；
   - `vsgpucopy.dll` 缺失或未编 `Scene`/`Cadence`：`GPU_*` 捕获 `vs.Error`、warning 一次并
