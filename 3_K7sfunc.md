@@ -69,11 +69,11 @@ DLSSG_NV(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=No
 XESSFG_NV(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=None, proxy_dir=None, log=False)
 ```
 
-用 Intel XeSS-FG 生成中间帧，补到固定整数倍。参数含义同 [DLSSG_NV](#dlssg_nv)，区别只有倍率被限制为 **2×**（<kbd>camera</kbd> 对本引擎无效）。
+用 Intel XeSS-FG 生成中间帧，补到固定整数倍。参数含义同 [DLSSG_NV](#dlssg_nv)，区别只有倍率上限为 **4×**（<kbd>camera</kbd> 对本引擎无效）。
 
 ||||
 |:---|:---|:---|
-| <kbd>multi</kbd> | `2` | 帧率倍数（sm_86 上 3×/4× 会触发 `0xe0d55001` 引擎自杀，只放行 2×） |
+| <kbd>multi</kbd> | `2` | 帧率倍数 2–4×（引擎上限 4×，`MaxGeneratedFrames=3`；sm_86 上旧的 3×/4× `0xe0d55001` 已在 vs-framegen 新桥修复） |
 
 > [!NOTE]
 > `vdlssg` 与 `vxessfg` 不能在同一进程里同时用：NGX 每进程只能初始化一次，第二个必失败。

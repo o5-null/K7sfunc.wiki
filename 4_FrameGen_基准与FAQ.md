@@ -19,8 +19,8 @@ DLSS / XeSS 那 5 ms 宿主时间基本是内存带宽地板（每输出帧 50 M
 > medium 6× 约 4.2 ms、high 6× 约 16.6 ms（未批处理）；单 context + batch 后稳态
 > medium 约 2.8–3.6 ms、high 约 5–6 ms，见 §2.1。表里的 20.17 ms 是 high 档。
 
-> XeSS-FG 的 4× 数据是限制之前测的：sm_86 上 3×/4× 会触发 `0xe0d55001` 引擎自杀，
-> 现在模块和脚本都只放行 2×。
+> XeSS-FG 的 4× 数据是限制之前测的：当时 sm_86 上 3×/4× 会触发 `0xe0d55001` 引擎自杀。
+> 该崩溃已在 vs-framegen 新桥修复，模块与脚本现在放行 2×–4×（引擎上限 4×）。
 
 ## 2. 八引擎吞吐（ms/pair，2 倍速，越低越好；5 遍取最小）
 
@@ -110,8 +110,8 @@ ANR 的 batch 路径一次给一对帧生成 `multi-1` 张，倍率越高单对�
 | `another NGX engine plugin (vdlssg) already initialized NGX ...` / `0xbad00004` / `0xbad00001` | `vdlssg` 与 `vxessfg` 同进程 | 一次只挂一个 |
 | `0xbad00002` | `gpu` 指到了代理没覆写的那张卡 | 去掉 `gpu`，跟随代理的 `selected_luid` |
 | `the model's load failed: unknown error (status -1999)` | VFG 的 sm_89 cubin 在 sm_86 被拒（解锁没生效） | 用 vs-framegen 构建的 `vvfg.dll` |
-| `max_generated_frames_unsupported` | XeSS-FG 倍率超限（现在只放行 2×） | 用 2×；3×/4× 在 sm_86 上还会 `0xe0d55001` 崩引擎 |
-| `0xe0d55001` | XeSS-FG 3×/4× 在 sm_86 上引擎自杀 | 降到 2×；模块与脚本都只放行 2 |
+| `max_generated_frames_unsupported` | XeSS-FG 倍率超限（放行 2×–4×） | 降到 4× 以内；再超就落在引擎上限外 |
+| `0xe0d55001` | XeSS-FG 3×/4× 在 sm_86 上旧引擎自杀（新桥已修，仍出现说明引擎包未更新） | 换 vs-framegen 新桥的 `vxessfg.dll` |
 | `backbuffer_format_<n>` + `xefg_feature_refused` | 给 XeSS 的纹理不是 `R10G10B10A2` | 用本模块，别自己喂 RGBA16F |
 | `bin\fsr4 not found` | 找不到 `smv_fsrfg_bridge.dll` | 摆好 `fsr4\` 或指定 `proxy_dir` |
 | 零日志、无报错 | `dlss45\dlssg_sm86\logs\` 不存在 | 手动建目录 |

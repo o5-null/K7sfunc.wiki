@@ -6,7 +6,7 @@
 | DLL | 引擎 | 后端 | 引擎包 | 倍率 |
 | --- | --- | --- | --- | --- |
 | `vdlssg.dll` | DLSS-G（DLSS 4.5，sm_86 解锁） | D3D12 + NGX | `dlss45` | 2×–6×（`multi=1` 为只超分） |
-| `vxessfg.dll` | XeSS-FG | D3D12 + NGX | `xessfg` | 2×（sm_86 上更高倍率会崩） |
+| `vxessfg.dll` | XeSS-FG | D3D12 + NGX | `xessfg` | 2×–4×（引擎上限 4×） |
 | `vvfg.dll` | VFG（NVIDIA Video Frame Generation） | CUDA | `vfg` | 2×–8×（单对上限 8×，≥9× 只能级联） |
 | `vfsr4.dll` | FSR4（AMD FidelityFX Frame Generation） | Vulkan 导入桥 | `fsr4` | 固定 2× |
 | `vanr.dll` | ANR（Apex Neural Rendering） | D3D12 | `anr` | 2×–6× |
@@ -51,7 +51,7 @@
 | 脚本 | 引擎 | 倍率 | 额外选项 |
 | --- | --- | --- | --- |
 | `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
-| `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2 | — |
+| `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2-4 | — |
 | `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high）、<kbd>Dup</kbd>（节奏阈值） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
 | `MEMC_ANR.vpy` | ANR | 2-6 | <kbd>Proxy</kbd>（引擎包目录，空按 `vs-plugins\anr`） |
