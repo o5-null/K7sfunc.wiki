@@ -50,7 +50,7 @@
 
 | 脚本 | 引擎 | 倍率 | 额外选项 |
 | --- | --- | --- | --- |
-| `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd>（超分） |
+| `MEMC_DLSSG_NV.vpy` | DLSS-G | 1-6 | <kbd>Preset</kbd>（`a` 默认 / `c` FG Lite）、<kbd>Sr</kbd> / <kbd>Sr_Order</kbd> / <kbd>Sr_Sharp</kbd> / <kbd>Sr_Preset</kbd>（超分） |
 | `MEMC_XESSFG_NV.vpy` | XeSS-FG | 2-4 | — |
 | `MEMC_VFG_NV.vpy` | VFG | 2-8 | <kbd>Mode</kbd>（`0` low / `1` medium 默认 / `2` high）、<kbd>Dup</kbd>（节奏阈值） |
 | `MEMC_FSR4.vpy` | FSR4 | 2 | <kbd>Camera</kbd>（像素/帧，`0` 关闭） |
@@ -81,10 +81,11 @@ GPU 上下载的收敛（`Resident` 开关、vpy 显式链写法与退化规则�
 - **`stats`**：构图各阶段耗时（一次性）与逐帧延迟（`avg`/`p50`/`p90`/`fps`/在飞帧数/切镜数）写到
   `<脚本>.k7f-stats.json`；`k7f_vpypar.lua` 每秒读一次，画在 OSC 上方。关掉就不写。
 
-### DLSS 超分（`Sr` / `Sr_Order` / `Sr_Sharpness`，仅 DLSS-G）
+### DLSS 超分（`Sr` / `Sr_Order` / `Sr_Sharpness` / `Sr_Preset`，仅 DLSS-G）
 
 <kbd>Sr</kbd> 是超分目标，空串表示不超分；<kbd>Sr_Order</kbd> 决定超分与插帧的先后；
-<kbd>Sr_Sharpness</kbd> 是 DLSS 自带的对比度自适应锐化。
+<kbd>Sr_Sharpness</kbd> 是 DLSS 自带的对比度自适应锐化；
+<kbd>Sr_Preset</kbd> 是引擎包 `[SuperResolution]` 的内核预设（`K` / `M` / `L`，默认 `K`）。
 
 `Sr` 是**上限**写法：模块按源宽高比自动缩放，不拉伸。
 
@@ -102,6 +103,10 @@ GPU 上下载的收敛（`Resident` 开关、vpy 显式链写法与退化规则�
 - `Sr_Order=1`（默认）先补帧再超分：补帧在源尺寸做，交付帧（含生成帧）逐张放大；
   `Sr_Order=0` 先超分再补帧：每源帧先放大、补帧在目标尺寸上做（零拷贝，边缘/运动矢量更准，但 SR 历史被插出来的帧打断）。
 - `Sr_Sharpness`：`0`（默认）= 运行时默认，不会注入；`-1..1`，越界钳回。无目标（`dlaa`）时只有这一项生效。
+- `Sr_Preset`：`K`（默认）= DLSS 4.5 原厂预设；`M` = INT8 精度档（旧版固定的那一档）；
+  `L` = INT8 性能档。大小写不敏感。插件在装载代理前把引擎包的 `[SuperResolution] Mode` 写成
+  `<预设>-INT8`，用完回滚，所以它是**会话级**设置；没开 `Sr` 也能先写，等真正超分 / DLAA 时才生效。
+  换档要重建滤镜，播放中改 `Sr_Preset` 同样需要重启 mpv 才稳妥。
 - 超分只支持 `RGBS` 输入（插件限制），模块会自动转，输出回到目标尺寸的 `YUV420P10`。
 - 换 `Sr` / 目标尺寸 / 像素布局时宿主**重建会话**（不拒绝，2026-12-12 起），不必重启进程。
 - 右键菜单的「DLSS 超分」只放关闭 / 1080 / 1440 / 限高限宽 / 2×；「仅超分」「DLAA」「顺序」「锐化」在「设置 (&V)」参数面板里改。
@@ -111,7 +116,7 @@ vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy"
 ```
 
 调试时可临时用环境变量覆盖，不必改文件：
-`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_DUPLICATE` / `VDLSSG_PRESET` / `VDLSSG_SR` / `VDLSSG_SR_ORDER` / `VDLSSG_FORCE8BIT` / `VDLSSG_PRE_H` / `VDLSSG_LOG` / `VDLSSG_STATS`
+`VDLSSG_MULTI` / `VDLSSG_SCENE` / `VDLSSG_DUPLICATE` / `VDLSSG_PRESET` / `VDLSSG_SR` / `VDLSSG_SR_ORDER` / `VDLSSG_SR_SHARPNESS` / `VDLSSG_SR_PRESET` / `VDLSSG_FORCE8BIT` / `VDLSSG_PRE_H` / `VDLSSG_LOG` / `VDLSSG_STATS`
 （其余引擎同名换前缀：`VXESSFG_*`、`VVFG_*`、`VFSR4_*`、`VANR_*`；VFG 的档位就是 `VVFG_MODE=0|1|2`）。
 ANR 的引擎包路径可用 `VANR_PROXY_DIR` 或 `user-data="proxy_dir=…"` 指定，缺省是 DLL 同级的 `anr` 目录。
 再高一级是 `user-data`：`vf set vapoursynth="~~/vs/MEMC_DLSSG_NV.vpy":user-data="multi=4;scene=0.18;sr=2x"`，
@@ -141,6 +146,7 @@ clip.set_output()
 ```python
 clip = k7f.DLSSG_NV(clip, multi=2, sr="h:1080,w:1920", fps_in=float(container_fps))
 clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只超分
+clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", sr_preset="M", fps_in=float(container_fps))  # INT8 精度档
 ```
 
 模块内部做的事（省掉样板）：
@@ -164,9 +170,10 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 | `cadence_threshold` | 0.005 | 节奏阈值：`GPU_CADENCE` 用同口径的块差把连续重复帧并成一拍二 / 一拍三，插件按组插值；`0` 关闭 |
 | `force8bit` | 0 | GPU 回读强制 8bit 打包（省带宽、更快）；10bit 源掉精度。仅 `FRAMEGEN_VPY` 透传 |
 | `preset` | 无 | 仅 DLSS-G：`a` 默认模型、`c` FG Lite（每生成帧 GPU 时间少约 13%，HUD/遮挡边缘略软）。插件进程内固定，换档要重建滤镜；跑过 `c` 后引擎包里的 `dlssg_sm86.ini` 会停在 C |
-| `sr` | 无 | 仅 DLSS-G：超分上限（`1080` / `w:1920` / `h:1080,w:1920` / `2x` / `dlaa`），模块按源比例自动缩放、不拉伸；不大于源时自动跳过 |
+| `sr` | 无 | 仅 DLSS-G：超分**上限**（`2160` = `h:2160` 只限高 / `w:1920` 只限宽 / `h:1080,w:1920` 两轴取先到的 / `2x` 倍率 / `dlaa`），模块按源比例自动缩放、不拉伸；目标两轴都不大于源时自动转 DLAA（只做 SR + 锐化，不放大）；`multi=1` 时只超分、不插帧 |
 | `sr_order` | 1 | 仅 DLSS-G：**默认 `1`** 先补帧再超分（插帧在源尺寸、逐帧放大）、`0` 先超分再补帧（补帧在目标尺寸、零拷贝）；`multi=1`（只超分）时不能给 |
 | `sr_sharpness` | 0 | 仅 DLSS-G：`-1..1` 钳制；`0` 不注入。`sr=dlaa` 时也可单用 |
+| `sr_preset` | K | 仅 DLSS-G：引擎包 `[SuperResolution]` 的内核预设，`K` = DLSS 4.5 原厂默认 / `M` = INT8 精度档（旧版固定选择）/ `L` = INT8 性能档；大小写不敏感。插件装载代理前写 `Mode = <预设>-INT8`、用完回滚，是会话级设置；没有 `sr` 也能先写，真正超分 / DLAA 时才生效。需要 vs-fg v0.4.0 及以上 |
 | `proxy_dir` | `<DLL 目录>\<引擎>` | 引擎包目录 |
 | `gpu` | 自动 | DXGI 适配器序号；不填跟随代理 install 记录里的 `selected_luid` |
 | `camera` | 0 | 仅 DLSS-G 有意义（0/1/2/3）；FSR4 是「像素/帧 的相机速度」；XeSS / VFG 忽略 |
@@ -187,7 +194,7 @@ clip = k7f.DLSSG_NV(clip, multi=1, sr="2x", fps_in=float(container_fps))   # 只
 ## 6. 硬约束
 
 1. 算子（`DLSSG_NV` 等）只接受 `RGBS`（内部会转）；`FRAMEGEN_VPY` 直接收 YUV，只有 RGB 源才转 `YUV420P10`。打开 `sr` 时例外：插件只收 `RGBS`，源会先转 `RGBS`，输出再回到目标尺寸的 `YUV420P10`。
-2. **单进程只有一套会话形状**：换分辨率、开关 `sr`、换 `sr` 目标或 `sr_sharpness` 时，插件按新参数**重建会话**（不拒绝），不需要重启进程。
+2. **单进程只有一套会话形状**：换分辨率、开关 `sr`、换 `sr` 目标 / `sr_sharpness` / `sr_preset` 时，插件按新参数**重建会话**（不拒绝），不需要重启进程。`sr_preset` 要改引擎包 ini，代理已装载时只能在下次构建生效。
 3. 插件不改 fps 只改帧数，必须 `AssumeFPS`（模块已做）。`multi=1`（只超分）不插帧，帧率不变。
 4. NGX 每进程只初始化一次：`vdlssg` 与 `vxessfg` 不能同进程。
 5. **HDR**：DLSS-G / XeSS-FG 在 HDR10（PQ/HLG）输入上按**线性光**插值（上传时解码、回读时再编码），

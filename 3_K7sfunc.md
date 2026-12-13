@@ -13,7 +13,7 @@
 | `src/k7sfunc/mod_playkit.py` | 预设层：`PLAYKIT_RUN(...)` 一句话套用组合；`PLAYKIT_PRESETS` = `auto,upscale,memc,denoise,deband,clean,anime,live` |
 | `src/k7sfunc/mod_memc.py` | **纯追加** 五个帧生成模块：`DLSSG_NV` / `XESSFG_NV` / `VFG_NV` / `FSR4` / `ANR`（内部共用 `FRAMEGEN_HUB`） |
 | `src/k7sfunc/mod_dedup.py` | **新增** `DEDUP`：补帧前删重复帧（一拍二/一拍三源），仅离线 vspipe 路径可用 |
-| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` / `VPY_DEBUG_OVERLAY`（帧右上角调试叠加：帧类型/切镜累计/节奏，背景色可配）。`pre.14` 起支持 `duplicate` / `force8bit` / `stats`；`vdlssg` 增加 `sr` / `sr_order` / `sr_sharpness`（DLSS 超分，`multi=1` 为只超分），`vvfg` 增加 `mode`（模型档位） |
+| `src/k7sfunc/mod_vpy.py` | vpy 宿主层：`FRAMEGEN_VPY` 一次调用完成参数解析/钳制、插件定位、预缩、`FrameGen`、帧率兜底与 OSD 上报；另导出 `VPY_PARSE_USER_DATA` / `VPY_GET` / `VPY_LOAD_PLUGIN` / `VPY_PUBLISH` / `VPY_DEBUG_OVERLAY`（帧右上角调试叠加：帧类型/切镜累计/节奏，背景色可配）。`pre.14` 起支持 `duplicate` / `force8bit` / `stats`；`vdlssg` 增加 `sr` / `sr_order` / `sr_sharpness` / `sr_preset`（DLSS 超分，`multi=1` 为只超分；`sr_preset` 需 vs-fg v0.4.0+），`vvfg` 增加 `mode`（模型档位） |
 | `mpv/portable_config/vs/` | 新增五个现成脚本：`MEMC_DLSSG_NV.vpy` / `MEMC_XESSFG_NV.vpy` / `MEMC_VFG_NV.vpy` / `MEMC_FSR4.vpy` / `MEMC_ANR.vpy`（只留用户选项，约 45 行） |
 | `mpv/portable_config/scripts/` | `k7f_multi.lua` 统一倍数/原生滤镜参数（切镜、节奏/去重、VFG 档位、日志）与 DLSS 超分入口；`k7f_vpypar.lua` 参数面板与耗时行；`k7f_bridge.lua` 错误块上报 |
 
@@ -44,9 +44,10 @@ DLSSG_NV(input=?, multi=2, scene_threshold=0.12, camera=0, fps_in=23.976, gpu=No
 | <kbd>multi</kbd> | `1`\|`2`\|`3`\|`4`\|`5`\|`6` | 帧率倍数，每对相邻帧插 `multi-1` 张；`1` = 只超分不插帧（必须同时给 `sr`） |
 | <kbd>scene_threshold</kbd> | 浮点 `0`–`1` | 切镜阈值：两帧亮度**梯度方向直方图**（HOG）距离，与亮度无关；默认 `0.12`，`0` 关闭。闪光/曝光跳变不会误判，快节奏素材可调到 `0.15`–`0.2` |
 | <kbd>camera</kbd> | `0`\|`1`\|`2`\|`3` | 相机类型：默认 / 第一人称 / 第三人称 / 工具 |
-| <kbd>sr</kbd> | 字符串 | 超分上限：`1080` / `h:1080` / `w:1920` / `h:1080,w:1920` / `1920x1080` / `2x` / `dlaa`；`None` 不超分。按源比例自动缩放、不拉伸，不大于源时自动跳过 |
+| <kbd>sr</kbd> | 字符串 | 超分**上限**：`2160` / `h:2160`（只限高）、`w:1920`（只限宽）、`h:1080,w:1920`（两轴取先到的）、`1920x1080`、`2x`、`dlaa`；`None` 不超分。按源比例自动缩放、不拉伸；目标两轴都不大于源时自动转 DLAA（只 SR + 锐化，不放大）；`multi=1` 时只超分 |
 | <kbd>sr_order</kbd> | `0`\|`1` | **默认 `1`**：先补帧再超分（插帧在源尺寸）；`0` 先超分再补帧（补帧在目标尺寸、零拷贝）；`multi=1` 时不能给 |
 | <kbd>sr_sharpness</kbd> | 浮点 | `-1..1` 钳制，`0`（默认）不注入；DLSS 对比度自适应锐化，`sr=dlaa` 时也可单用 |
+| <kbd>sr_preset</kbd> | `"K"`\|`"M"`\|`"L"` | **默认 `"K"`**：K = DLSS 4.5 原厂预设、M = INT8 精度档（旧版固定选择）、L = INT8 性能档；大小写不敏感。会话级（插件装载代理前写引擎包 `Mode = <预设>-INT8`，用完回滚），不给 `sr` 也能先写 |
 | <kbd>fps_in</kbd> | 浮点 | 源帧率，用于换算输出帧率 |
 | <kbd>gpu</kbd> | 整数 | 显卡序号（DXGI 适配器），不填跟随引擎包代理选中的卡 |
 | <kbd>proxy_dir</kbd> | 字符串 | 引擎包目录，不填按插件默认位置查找 |
@@ -187,7 +188,7 @@ FRAMEGEN_VPY(input, script_file, *, engine, fps_in, user_data=None,
 其余关键字参数（`multi` / `mode` / `scene` / `camera` / `preset` / `sr` / `sr_order` / `sr_sharpness` / `model` / `ensemble` / `backend` / `pre_h` / `gpu` / `proxy_dir` / `log`）就是脚本里的默认值，
 每个引擎只读自己支持的键：FSR4 固定 2×（没有 `multi` 通道）、XeSS-FG 与 VFG 没有 `preset`、
 只有 FSR4 的 `camera` 是「像素/帧」的相机速度，只有 VFG 有 `mode`（`0` low / `1` medium / `2` high），
-只有 DLSS-G 有 `sr` / `sr_order` / `sr_sharpness`（超分+锐化；`multi=1` 表示只超分，此时必须给 `sr`，`sr_order` 不传），
+只有 DLSS-G 有 `sr` / `sr_order` / `sr_sharpness` / `sr_preset`（超分+锐化+内核预设；`multi=1` 表示只超分，此时必须给 `sr`，`sr_order` 不传），
 `proxy_dir` 目前只传给 ANR（普通引擎仍按约定目录自动探测）；
 `model` / `ensemble` / `backend` 只有 RIFE-AJI（`vaji`）读。
 `mode=0` 是合法取值，`user-data="mode=0"` 与 `VVFG_MODE=0` 都能生效。
